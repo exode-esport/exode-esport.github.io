@@ -1,11 +1,12 @@
 // Page visiteurs : tout ce qu'on peut lire sans compte passe par ici, et rien d'autre ne sort de l'espace privé.
-// Jamais de stats, de score, de champions, de notes, de lieu, de code de partie ni de présences.
+// D'un match joué, elle dit qui l'a gagné et son score ; jamais de stats, de champions, de notes, de lieu, de code de partie ni de présences.
 import { state, list, teams, players, staff, matches, can, subscribe } from './store.js';
-import { result } from './stats.js';
+import { result, score } from './stats.js';
 import { videosOf } from './videos.js';
 import { eventType, DEFAULT_MATCH_TYPES } from './constants.js';
 import { backend } from './backend.js';
 
+const FORMAT = 2; // à augmenter quand le contenu de la page change
 const KEEP = 30; // résultats gardés par équipe
 const PAST = 6 * 36e5; // un rendez-vous commencé reste montré le temps d'être joué
 
@@ -20,6 +21,7 @@ export function showcase(now = Date.now()) {
   const seen = (p) => !p.hide && !['inactive', 'trial'].includes(p.status);
   const all = [...teams().map((t) => t.id), '']; // '' : ce qui concerne tout le club
   return {
+    v: FORMAT,
     club: { name: club.name || 'EXODE', logo: club.logo || '' },
     about: v.about || '',
     links: [club.youtube, ...(v.links || [])].filter(Boolean),
@@ -29,7 +31,7 @@ export function showcase(now = Date.now()) {
       staff: staff(t.id).filter(seen).map((p) => ({ name: p.name, job: p.job || 'Staff' })),
     })),
     results: all.flatMap((id) => matches().filter((m) => (m.teamId || '') === id && !m.hide && result(m)).sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1)).slice(0, KEEP).map((m) => ({
-      id: m.id, team: id, at: m.at, r: result(m), opp: m.opp?.name || '', type: types.find((x) => x.id === m.type)?.label || 'Match', comp: m.comp || '',
+      id: m.id, team: id, at: m.at, r: result(m), score: Object.values(score(m)), opp: m.opp?.name || '', type: types.find((x) => x.id === m.type)?.label || 'Match', comp: m.comp || '',
       films: videosOf(m).filter((x) => x.show).map((x) => ({ url: x.url, name: x.name || '' })),
     }))),
     next: list('events', (e) => versus(e.type) && !e.hide && e.at > now - PAST).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)).slice(0, KEEP)
@@ -56,8 +58,10 @@ async function publish() {
   if (!['club', 'matches', 'calendar', 'people', 'teams'].some((p) => can(p))) return;
   const page = showcase();
   const what = text(page);
-  // Un autre appareil peut encore avoir la version d'avant du site : chacun n'écrit qu'une fois la même chose, sinon ils se répondraient sans fin
-  if (open && (what === sent || alive(state.shown.page) === alive(page))) return;
+  // Un autre appareil peut encore avoir la version d'avant du site. La plus récente a toujours le dernier mot ;
+  // à format égal, chacun n'écrit qu'une fois la même chose, sinon ils se répondraient sans fin.
+  const theirs = state.shown?.page?.v || 1;
+  if (open && (theirs > FORMAT || (theirs === FORMAT && (what === sent || alive(state.shown.page) === alive(page))))) return;
   if (await backend().writePage(page)) sent = what;
 }
 

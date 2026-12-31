@@ -112,7 +112,7 @@ function openMember() {
       openScoped();
     }, () => {}));
     stops.push(onSnapshot(doc(db, 'config', 'settings'), { includeMetadataChanges: true }, (d) => {
-      if (d.exists()) patch({ settings: { ...structuredClone(DEFAULT_SETTINGS), ...d.data() } });
+      gotSettings(d);
       if (!d.metadata.fromCache) arrived('settings');
     }, () => {}));
     for (const c of DELTA) syncDelta(c, stops);
@@ -252,11 +252,11 @@ function listen(col, q, delta = false, refused = () => retrySoon(col)) {
     if (live && delta) markSynced(col, snap.docs);
     const out = [];
     for (const c of snap.docChanges()) {
-      if (c.type !== 'removed') out.push({ id: c.doc.id, doc: read(c.doc) });
+      if (c.type !== 'removed') out.push({ id: c.doc.id, doc: withMine(col, c.doc.id, read(c.doc)) });
       else {
         // Sorti de la requête : soit effacé, soit une modification refusée par le serveur
         const kept = await getDocFromCache(c.doc.ref).catch(() => null);
-        out.push({ id: c.doc.id, doc: kept?.exists() ? read(kept) : null });
+        out.push({ id: c.doc.id, doc: withMine(col, c.doc.id, kept?.exists() ? read(kept) : null) });
       }
     }
     if (live) retries = 0;
@@ -291,7 +291,7 @@ function syncDelta(col, bag, refused) {
     const ref = collection(db, col);
     const cached = await getDocsFromCache(ref).catch(() => null);
     if (closed) return;
-    if (cached?.size) applyChanges(col, cached.docs.map((d) => ({ id: d.id, doc: read(d) })));
+    if (cached?.size) applyChanges(col, cached.docs.map((d) => ({ id: d.id, doc: withMine(col, d.id, read(d)) })));
     const from = cached?.size ? synced(col) : 0;
     stop = listen(col, query(ref, where('updatedAt', '>', Timestamp.fromMillis(Math.max(0, from - OVERLAP)))), true, refused);
   })();
@@ -331,37 +331,46 @@ const undo = (col, id) => async () => {
 };
 const stamp = () => ({ updatedAt: serverTimestamp(), updatedBy: auth.currentUser.uid });
 
+// Ce qu'on vient de changer reste affiché tant que c'est en route : une écoute en retard d'une écriture montrerait l'ancienne version,
+// et un appui à ce moment-là enregistrerait par-dessus.
+const sending = new Map(); // 'matches/ID' → [changement…] : chacun reçoit le document et le rend modifié
+const withMine = (col, id, doc) => (sending.get(`${col}/${id}`) || []).reduce((d, change) => change(d), doc);
+function write(col, id, promise, change) {
+  const key = `${col}/${id}`;
+  const mine = sending.get(key) || [];
+  sending.set(key, mine);
+  mine.push(change);
+  const arrived = () => { mine.splice(mine.indexOf(change), 1); if (!mine.length) sending.delete(key); };
+  promise.then(arrived, arrived);
+  track(promise, undo(col, id));
+  show(col, id, change(state.data[col].get(id) || null));
+}
+
 export function save(col, data) {
   const { id = newId(), createdAt, createdBy, updatedAt, updatedBy, ...rest } = data;
   const ref = doc(db, col, id);
   const old = state.data[col].get(id);
-  if (old) {
-    track(updateDoc(ref, { ...rest, ...stamp() }), undo(col, id));
-    show(col, id, { ...old, ...rest });
-  } else {
-    const by = auth.currentUser.uid;
-    track(setDoc(ref, { ...rest, createdAt: serverTimestamp(), createdBy: by, ...stamp() }), undo(col, id));
-    show(col, id, { ...rest, createdAt: Date.now(), createdBy: by });
+  if (old) write(col, id, updateDoc(ref, { ...rest, ...stamp() }), (d) => d && { ...d, ...rest });
+  else {
+    const first = { createdAt: Date.now(), createdBy: auth.currentUser.uid };
+    write(col, id, setDoc(ref, { ...rest, ...first, createdAt: serverTimestamp(), ...stamp() }), (d) => ({ ...first, ...d, ...rest }));
   }
   return id;
 }
 
 export function remove(col, id) {
-  track(col === 'members' || col === 'invites' ? deleteDoc(doc(db, col, id)) : updateDoc(doc(db, col, id), { deleted: true, ...stamp() }), undo(col, id));
+  const gone = col === 'members' || col === 'invites' ? deleteDoc(doc(db, col, id)) : updateDoc(doc(db, col, id), { deleted: true, ...stamp() });
   if (col === 'members') hangUp((uid) => uid === id);
-  show(col, id, null);
+  write(col, id, gone, () => null);
 }
 
 export function rsvp(eventId, personId, entry) {
-  track(updateDoc(doc(db, 'events', eventId), { [`rsvp.${personId}`]: entry, ...stamp() }), undo('events', eventId));
-  const old = state.data.events.get(eventId);
-  if (old) show('events', eventId, { ...old, rsvp: { ...old.rsvp, [personId]: entry } });
+  write('events', eventId, updateDoc(doc(db, 'events', eventId), { [`rsvp.${personId}`]: entry, ...stamp() }), (d) => d && { ...d, rsvp: { ...d.rsvp, [personId]: entry } });
 }
 
 // Soirs libres d'une personne, remplacés d'un bloc
 export function saveSlots(personId, days) {
-  track(setDoc(doc(db, 'slots', personId), { days, ...stamp() }), undo('slots', personId));
-  show('slots', personId, { days });
+  write('slots', personId, setDoc(doc(db, 'slots', personId), { days, ...stamp() }), () => ({ days }));
 }
 
 export const saveClub = (p) => track(updateDoc(doc(db, 'config', 'club'), { ...p, ...stamp() }));
@@ -369,10 +378,18 @@ export function saveRoles(roles) {
   track(setDoc(doc(db, 'config', 'permissions'), { roles, ...stamp() }));
   hangUp((uid) => roles[state.data.members.get(uid)?.role]?.voice === false);
 }
-export const saveSettings = (x) => {
-  const { updatedAt, updatedBy, ...rest } = x;
-  track(setDoc(doc(db, 'config', 'settings'), { ...rest, ...stamp() }));
-};
+// Deux réglages changés coup sur coup : le second part de l'écran, il doit déjà y trouver le premier
+let settingsOut = 0;
+const gotSettings = (d) => { if (d.exists() && !settingsOut) patch({ settings: { ...structuredClone(DEFAULT_SETTINGS), ...d.data() } }); };
+export function saveSettings({ updatedAt, updatedBy, ...rest }) {
+  const ref = doc(db, 'config', 'settings');
+  const sent = setDoc(ref, { ...rest, ...stamp() });
+  const settled = () => { settingsOut -= 1; getDocFromCache(ref).then(gotSettings, () => {}); };
+  settingsOut += 1;
+  sent.then(settled, settled);
+  track(sent);
+  patch({ settings: { ...structuredClone(DEFAULT_SETTINGS), ...rest } });
+}
 export const saveMe = (p) => track(updateDoc(doc(db, 'members', auth.currentUser.uid), p));
 
 /* ---------- Discussion ---------- */

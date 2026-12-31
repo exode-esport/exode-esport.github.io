@@ -1,10 +1,12 @@
-// Quelqu'un entre au club : on lui rend ce qu'on savait déjà de lui, ses parties avec nous d'avant sa fiche et celles où il était adversaire.
+// À qui sont les parties jouées sous un pseudo : avec nous avant d'avoir une fiche, ou en face comme adversaire.
 import { h } from '../core/dom.js';
 import { icon } from '../core/icons.js';
-import { state, patch, list, matches, person, myPerson, canEditPerson } from '../core/store.js';
+import { state, patch, list, matches, person, players, myPerson, canEditPerson, whose } from '../core/store.js';
 import { save } from '../core/backend.js';
 import { pref } from '../core/kv.js';
 import { foeOf, maybeFoe, clubMates, rivalKey, rivalChampions } from '../core/rivals.js';
+import { likeness } from '../core/ocr-words.js';
+import { laneOf } from '../core/constants.js';
 import { gamesOf, rowsOf, measure, gradeSummary, isNum } from '../core/stats.js';
 import * as f from '../core/format.js';
 import { section, btn, iconBtn, tile, avatar, champIcon, pickFrom, toast } from '../ui/kit.js';
@@ -16,7 +18,47 @@ import { openMe } from './me.js';
 const club = () => state.club?.name || 'EXODE';
 const total = (rows) => f.plural(rows.length, 'partie');
 
-/* ---------- Relier, séparer ---------- */
+/* ---------- Avec nous ---------- */
+
+// Pseudo en jeu, avec ses symboles, quand le club l'appelle autrement
+export const inGame = (p) => { const n = String(p?.riotId || '').split('#')[0].trim(); return n && f.fold(n) !== f.fold(p.name) ? n : ''; };
+
+// Gens du club à proposer, ceux de l'équipe d'abord
+export function clubChoices(teamId, not = []) {
+  const team = players(teamId || undefined);
+  return [...team, ...players().filter((p) => !team.includes(p))].filter((p) => !not.includes(p.id))
+    .map((p) => ({ id: p.id, label: p.name, sub: [laneOf(p.lane)?.label, inGame(p)].filter(Boolean).join(' · '), lead: avatar(p, 36) }));
+}
+
+// Ce pseudo vu en jeu est à cette personne. S'il est déjà le nom ou le Riot ID de quelqu'un d'autre, ce n'était qu'un compte prêté.
+export function giveName(pid, name) {
+  const p = person(pid);
+  const owner = name && whose(name);
+  const own = (x) => (x.names || []).filter((n) => rivalKey(n) === rivalKey(name));
+  if (!p || !canEditPerson(p) || owner?.id === pid || (owner && !own(owner).length) || f.nameKey(name).length < 3 || f.fold(name) === 'invite') return;
+  for (const x of players()) if (x.id !== pid && own(x).length && canEditPerson(x)) save('people', { id: x.id, names: x.names.filter((n) => !own(x).includes(n)) });
+  save('people', { id: pid, names: [...(p.names || []), name].slice(-4) });
+}
+
+// Un joueur de chez nous que le site n'a pas reconnu : on dit qui c'est, pour tout le match
+export async function identify(m, at, row) {
+  const pid = await pickFrom({ title: row.name ? `Qui est ${row.name} ?` : 'Qui jouait ici ?', search: true, items: clubChoices(m.teamId, m.games[at].p.map((x) => x.pid)) });
+  if (!pid) return;
+  let n = 0;
+  // Dans les autres parties, c'est encore lui si la même voie n'a pas été reconnue non plus : pseudo proche, ou illisible
+  const his = (x, g, i) => (i === at ? x === row : !x.pid && x.lane === row.lane && !g.p.some((y) => y.pid === pid) && (!x.name || !row.name || likeness(x.name, row.name) >= 0.6));
+  const games = m.games.map((g, i) => ({ ...g, p: (g.p || []).map((x) => {
+    if (!his(x, g, i)) return x;
+    n += 1;
+    const { guest, ...rest } = x;
+    return { ...rest, pid };
+  }) }));
+  save('matches', { id: m.id, games });
+  giveName(pid, row.name);
+  toast(`C’est noté : ${person(pid).name}${n > 1 ? `, dans ${n} parties` : ''}`, { kind: 'good' });
+}
+
+/* ---------- En face : relier, séparer ---------- */
 
 // foe : la fiche d'adversaire choisie à la main ; not : celles qui sont à quelqu'un d'autre (voir foeOf)
 const relate = (p, profile) => save('people', { id: p.id, profile });
@@ -32,7 +74,7 @@ function part(p, r) {
 // Dans le menu d'une fiche
 export function pastAction(p) {
   const index = everyone();
-  const r = foeOf(p, index);
+  const r = foeOf(p, index, whose);
   if (r) return { icon: 'transfer', label: `Séparer de l’adversaire ${r.name}`, run: () => part(p, r) };
   return index.length > 0 && { icon: 'eye', label: 'Relier à un adversaire connu', run: async () => {
     const key = await pickFrom({
@@ -46,11 +88,22 @@ export function pastAction(p) {
   } };
 }
 
+// Dans le menu d'un adversaire
+export function memberAction(r) {
+  const items = clubChoices().filter((x) => canEditPerson(person(x.id)));
+  return items.length > 0 && { icon: 'user', label: 'C’est quelqu’un du club', run: async () => {
+    const p = person(await pickFrom({ title: `Qui est ${r.name} ?`, search: true, items }));
+    if (!p) return;
+    isFoe(p, r);
+    toast(`${p.name} est relié à l’adversaire ${r.name}`, { kind: 'good' });
+  } };
+}
+
 /* ---------- Sur sa fiche ---------- */
 
 // mine : c'est l'onglet « Moi », on s'adresse à la personne
 export function pastSection(p, mine) {
-  const r = foeOf(p, everyone());
+  const r = foeOf(p, everyone(), whose);
   if (!r?.rows.length) return null;
   const v = (k) => measure(r.rows, k, state.settings).v;
   const wins = r.rows.filter((x) => x.g.win).length;
@@ -80,7 +133,7 @@ export function foundCard() {
   if (!me || !since || state.preview || Date.now() - since > NEW || pref.get('found') === me.id) return null;
   const index = everyone();
   const before = (rows) => rows.filter((x) => (x.m.at || 0) < since);
-  const r = foeOf(me, index);
+  const r = foeOf(me, index, whose);
   const maybe = !r && maybeFoe(me, index, clubMates(index, list('people')));
   if (maybe && before(maybe.rows).length) {
     return card('C’était toi ?', `« ${maybe.name} » a joué ${total(maybe.rows)} dans une équipe adverse. Ce pseudo ressemble beaucoup au tien.`,

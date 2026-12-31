@@ -14,7 +14,9 @@ import { section, btn, iconBtn, field, input, withHints, area, select, segment, 
 import { go } from '../app.js';
 import { matchTypes, favourites } from './common.js';
 import { suggestFor } from './rivals.js';
+import { clubChoices, giveName } from './past.js';
 import { captureButton } from './capture.js';
+import { basket, filmOfGame, sendFilms } from './upload.js';
 
 let preset = null;
 // p : ce qu'on sait déjà du match (évènement du calendrier, capture). Sans p, on reprend la saisie commencée s'il y en a une.
@@ -30,6 +32,7 @@ export function newMatch(p = null) {
 }
 
 const DRAFT = (id) => `draft:${id || 'new'}`;
+let films = null; // vidéos choisies pour le nouveau match : des fichiers ne se gardent pas dans le brouillon, seulement tant que le site est ouvert
 const emptySide = () => LANES.map((l) => ({ lane: l.id }));
 
 // Cinq de départ : le dernier utilisé dans ce match, sinon les titulaires de l'équipe
@@ -88,6 +91,9 @@ function toDoc(d, was) {
   return { ...doc, games, ...(was ? { watch: false, opp0: null, seen: [] } : {}) };
 }
 
+// Quelqu'un choisi à la main là où une capture n'avait donné qu'un pseudo : ce pseudo est à lui dans tous les matchs
+const learn = (d) => { if (!d.watch) for (const p of d.games.flatMap((g) => g.p || [])) if (p.pid && p.name) giveName(p.pid, p.name); };
+
 // Nouveau match commencé, pas encore enregistré
 export function draftMatch() {
   const d = pref.get(DRAFT())?.d;
@@ -95,7 +101,10 @@ export function draftMatch() {
 }
 export function saveDraft() {
   const d = draftMatch();
-  if (d) save('matches', toDoc(d));
+  const id = d && save('matches', toDoc(d));
+  if (d) learn(d);
+  if (id && films?.all.length) sendFilms(films, id);
+  films = null;
   pref.set(DRAFT(), null);
 }
 
@@ -114,13 +123,14 @@ export function MatchEdit({ id }) {
   if (!d.games?.length) d.games = [blankGame(d.teamId, null, d.watch)];
   // Nom d'un côté, dans les titres : nous et eux, ou les deux équipes observées
   const named = (i) => (i ? d.opp.name : d.opp0.name).trim() || `Équipe ${i + 1}`;
+  if (!id) { films = resumed && films ? films : basket(d); films.match = d; }
   let cur = 0;
   let full = pref.get('fullStats', false);
   // « open » : on a demandé les cases de cette partie. Reste dans le brouillon, n'est pas enregistré avec le match.
   if (old) for (const g of d.games) if (g.p?.length || g.e?.length) g.open = true;
   const open = (g) => g.open || detailed(g);
   let leaving = false;
-  const keep = debounce(() => { if (!leaving) pref.set(DRAFT(id), { d, base: old?.updatedAt || null }); }, 500);
+  const keep = debounce(() => { if (!leaving) pref.set(DRAFT(id), { d, base: old?.updatedAt || null }); }, 120); // court : quitter la page aussitôt ne perd rien
   const change = (fn) => (v) => { fn(v); keep(); };
 
   const visible = PLAYER_STATS.filter((s) => !(state.settings.off || []).includes(s.k));
@@ -131,18 +141,17 @@ export function MatchEdit({ id }) {
   /* ----- une ligne de joueur ----- */
 
   async function choosePlayer(p, g) {
-    const inTeam = players(d.teamId || undefined);
-    const others = players().filter((x) => !inTeam.includes(x));
     const pick = await pickFrom({
-      title: 'Joueur', value: p.pid, search: true, none: 'Personne',
-      items: [...[...inTeam, ...others].map((x) => ({ id: x.id, label: x.name, sub: LANES.find((l) => l.id === x.lane)?.label, lead: avatar(x, 36) })), { id: 'guest', label: 'Un invité hors du club', lead: icon('user') }],
+      title: 'Joueur', value: p.guest ? 'guest' : p.pid, search: true, none: 'Personne',
+      items: [...clubChoices(d.teamId), { id: 'guest', label: 'Un invité hors du club', lead: icon('user') }],
     });
     if (pick === undefined) return;
-    if (pick === 'guest') { p.pid = null; p.name = p.name || 'Invité'; } else {
+    if (pick === 'guest') { p.pid = null; p.name = p.name || 'Invité'; p.guest = true; } else {
       const twin = g.p.find((x) => x !== p && pick && x.pid === pick);
       if (twin) twin.pid = p.pid || null; // échange plutôt qu'un doublon
       p.pid = pick;
-      delete p.name;
+      if (p.guest || !pick) delete p.name; // sinon c'est le pseudo lu sur la capture : il servira à reconnaître cette personne
+      delete p.guest;
     }
     keep();
     drawPanel();
@@ -175,8 +184,10 @@ export function MatchEdit({ id }) {
           },
         }, champIcon(p.champ, 48, { add: true })),
         h('div', { style: { display: 'grid', gap: '6px', minWidth: 0 } },
-          foe || (!p.pid && p.name) ? input({ value: p.name, maxlength: 24, placeholder: 'Pseudo (facultatif)', 'aria-label': 'Pseudo', oninput: (e) => { p.name = e.target.value; keep(); } })
-            : h('button.picker', { onclick: () => choosePlayer(p, g) }, known ? avatar(known, 28) : icon('user', 20), h('span.grow', known?.name || (p.pid ? 'Ancien membre' : 'Joueur')), icon('down', 16))),
+          foe || p.guest ? h('div', { style: { display: 'flex', gap: '6px' } },
+            input({ value: p.name, maxlength: 24, placeholder: 'Pseudo (facultatif)', 'aria-label': 'Pseudo', oninput: (e) => { p.name = e.target.value; keep(); } }),
+            !foe && iconBtn('user', 'Choisir quelqu’un du club', () => choosePlayer(p, g)))
+            : h('button.picker', { onclick: () => choosePlayer(p, g) }, known ? avatar(known, 28) : icon('user', 20), h('span.grow', known?.name || (p.pid ? 'Ancien membre' : p.name || 'Joueur')), icon('down', 16))),
         select([...(p.lane ? [] : [{ id: '', label: 'Voie ?' }]), ...LANES.map((l) => ({ id: l.id, label: l.label }))], p.lane, change((v) => { p.lane = v; }), { 'aria-label': 'Voie', style: { width: '104px', paddingLeft: '10px' } })),
       h('div.kda', [['k', 'Kills'], ['d', 'Morts'], ['a', 'Assists']].map(([k, label]) => h('label', label, numInput(p[k], change((v) => { p[k] = v; hints(g); }), { max: 99, label })))),
       full && extraFields(p),
@@ -235,6 +246,7 @@ export function MatchEdit({ id }) {
             : field('Résultat', segment([{ id: true, label: 'Victoire' }, { id: false, label: 'Défaite' }], g.win, change((v) => { g.win = g.win === v ? null : v; draw(); }), 'Résultat')),
           field(d.watch ? `Côté (${named(0)})` : 'Notre côté', segment([{ id: 'blue', label: 'Bleu' }, { id: 'red', label: 'Rouge' }], g.side, change((v) => { g.side = g.side === v ? null : v; drawPanel(); }), 'Côté'), { half: true }),
           field('Durée', input({ value: g.dur ? f.duration(g.dur) : '', placeholder: '18:42', inputmode: 'numeric', class: 'num', oninput: (e) => { g.dur = f.parseDuration(e.target.value); keep(); } }), { half: true }))),
+      !id && filmOfGame(films, cur, () => { keep(); drawPanel(); }),
       open(g) ? details(g) : h('div.stack', { style: { justifyItems: 'center', textAlign: 'center', gap: '8px' } },
         btn('Saisir les stats à la main', { icon: 'edit', onclick: () => { g.open = true; keep(); drawPanel(); } }),
         h('p.muted', d.watch ? 'Facultatif. Sans capture ni saisie, aucun joueur n’est compté.' : 'Facultatif. Sans capture ni saisie, seul le résultat de l’équipe est compté.')),
@@ -245,6 +257,7 @@ export function MatchEdit({ id }) {
           d.videos = d.videos.map((v) => (v.game === null || v.game < cur ? v : { ...v, game: v.game === cur ? null : v.game - 1 }));
           d.cut = true;
         }
+        if (!id) films.cut(cur);
         cur = Math.max(0, cur - 1);
         keep();
         draw();
@@ -295,9 +308,13 @@ export function MatchEdit({ id }) {
     const missing = d.games.findIndex((g) => g.win === null || g.win === undefined);
     if (missing >= 0) { cur = missing; draw(); toast(`Partie ${missing + 1} : indique ${d.watch ? 'l’équipe gagnante' : 'victoire ou défaite'}`, { kind: 'bad' }); return; }
     const mid = save('matches', { id: old?.id, ...toDoc(d, old?.watch) });
+    learn(d);
     leaving = true;
     pref.set(DRAFT(id), null);
-    toast('Match enregistré', { kind: 'good' });
+    const film = !id && films.all.length;
+    toast(film ? `Match enregistré. ${film > 1 ? 'Les vidéos partent' : 'La vidéo part'} sur YouTube : garde le site ouvert.` : 'Match enregistré', { kind: 'good', ms: film ? 7000 : 3800 });
+    if (film) sendFilms(films, mid);
+    films = null;
     go(`match/${mid}`, { replace: true });
   }
 
@@ -350,6 +367,7 @@ export function MatchEdit({ id }) {
     actions: resumed && iconBtn('trash', 'Effacer le brouillon', async () => {
       if (!(await ask({ title: 'Repartir de zéro ?', text: 'Ta saisie en cours sera effacée.', ok: 'Effacer', danger: true }))) return;
       leaving = true;
+      if (!id) films = null;
       pref.set(DRAFT(id), null);
       go(id ? `match/${id}` : 'matchs', { replace: true });
     }),

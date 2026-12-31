@@ -21,6 +21,7 @@ export const TABS = [
 let routes = [];
 let gate = null;
 let voiceBar = null;
+let uploadBar = null;
 let sideMenu = null;
 let shell = null;
 let current = null;
@@ -30,10 +31,10 @@ let lateRefresh = false;
 const uiStates = new Map();
 const scrolls = new Map();
 
-export function setRoutes(r, gateView, bar, side) {
+export function setRoutes(r, gateView, bars, side) {
   routes = r.map(([pattern, view, tab]) => ({ parts: pattern.split('/'), view, tab, pattern }));
   gate = gateView;
-  voiceBar = bar;
+  [voiceBar, uploadBar] = bars;
   sideMenu = side;
 }
 
@@ -85,7 +86,7 @@ function drawShell() {
     top: h('header.top'), note: h('div'), sub: h('div'), main: h('main.main', { id: 'contenu', tabindex: '-1' }),
     side: h('aside.side'), nav: h('nav.nav', { 'aria-label': 'Navigation principale' }), voice: voiceBar(() => current.pattern === 'vocal'), // cet écran a déjà ses propres boutons
   };
-  shell.el = h('div.shell', shell.side, h('div.head', shell.top, shell.note, shell.sub), shell.main, shell.voice, shell.nav);
+  shell.el = h('div.shell', shell.side, h('div.head', shell.top, shell.note, shell.sub), shell.main, uploadBar(), shell.voice, shell.nav);
   mount(document.getElementById('app'), shell.el);
 }
 

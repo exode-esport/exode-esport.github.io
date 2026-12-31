@@ -2,7 +2,7 @@
 import { h, mount } from '../core/dom.js';
 import { icon, laneIcon } from '../core/icons.js';
 import { champ, champIconUrl, champName, searchChampions, CHAMP_TAGS } from '../core/champions.js';
-import { initials, fold } from '../core/format.js';
+import { initials, fold, look } from '../core/format.js';
 import { laneOf } from '../core/constants.js';
 import * as web from '../core/web.js';
 import { onlineConfig } from '../core/backend.js';
@@ -305,8 +305,8 @@ export const pickFrom = ({ title, items, value, multi, search, none }) => new Pr
   const chosen = new Set(multi ? value || [] : []);
   const box = h('div.menu');
   function draw() {
-    const f = fold(q);
-    const list = items.filter((i) => !f || fold(i.label).includes(f));
+    const f = look(q);
+    const list = items.filter((i) => !f || look(`${i.label} ${typeof i.sub === 'string' ? i.sub : ''}`).includes(f));
     mount(box, none && !f && !multi ? h('button.menu-i', { onclick: () => { out = null; l.close(); } }, icon('x'), h('span', none)) : null,
       list.map((i) => h('button.menu-i', {
         class: (multi ? chosen.has(i.id) : i.id === value) && 'on', 'aria-pressed': String(multi ? chosen.has(i.id) : i.id === value),

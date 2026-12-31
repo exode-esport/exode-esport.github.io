@@ -1,7 +1,7 @@
 // État de l'app en mémoire. Les écrans lisent ici ; seul le « backend » y écrit.
 import { DEFAULT_PERMISSIONS, DEFAULT_SETTINGS, OWN_TEAMS } from './constants.js';
 import { setExtraChampions } from './champions.js';
-import { rivalKey, namesOf } from './rivals.js';
+import { whoIs } from './rivals.js';
 
 export const COLLECTIONS = ['teams', 'people', 'matches', 'events', 'drafts', 'notes', 'news', 'solo', 'rivals', 'faces', 'slots', 'members', 'invites'];
 
@@ -103,23 +103,18 @@ export const staff = (teamId) => list('people', (p) => (teamId ? coachesIn(p, te
 const asSeen = (m) => (m?.watch ? { ...m, games: m.seen || [] } : claim(m));
 
 // Quelqu'un a joué avec nous avant d'avoir sa fiche : ses parties portent son pseudo, sans « pid ». Elles lui reviennent dès que sa fiche existe.
-let owners = null; // pseudo -> fiche
+let owners = null; // à qui est un pseudo
 let claimed = new WeakMap();
 function forget() { owners = null; claimed = new WeakMap(); }
-function ownerOf(name) {
-  if (!owners) {
-    owners = new Map();
-    for (const p of list('people')) {
-      for (const k of namesOf(p).map(rivalKey)) if (k && (!owners.has(k) || owners.get(k).status === 'inactive')) owners.set(k, p);
-    }
-  }
-  return owners.get(rivalKey(name))?.id;
+export function whose(name) {
+  owners ||= whoIs(list('people'));
+  return owners(name);
 }
 function claim(m) {
-  if (!m?.games?.some((g) => g.p?.some((p) => !p.pid && p.name))) return m;
+  if (!m?.games?.some((g) => g.p?.some((p) => !p.pid && p.name && !p.guest))) return m;
   if (!claimed.has(m)) {
     const mine = (g) => (g.p || []).map((p) => {
-      const id = !p.pid && p.name && ownerOf(p.name);
+      const id = !p.pid && p.name && !p.guest && whose(p.name)?.id; // guest : on a dit que c'est quelqu'un d'autre
       return id && !g.p.some((q) => q.pid === id) ? { ...p, pid: id } : p;
     });
     claimed.set(m, { ...m, games: m.games.map((g) => ({ ...g, p: mine(g) })) });

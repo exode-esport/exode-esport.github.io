@@ -1,12 +1,15 @@
 // Base des adversaires. Elle se remplit toute seule avec les matchs enregistrés ;
 // les fiches (note, Riot ID, champions connus…) écrites par le staff viennent s'y ajouter.
-import { nameKey } from './format.js';
+import { nameKey, look } from './format.js';
 import { foeRows } from './stats.js';
 import { likeness } from './ocr-words.js';
 
 // Caractères que la lecture d'une capture confond : « Drex l » et « DREX1 » sont le même joueur
 const LOOK = { o: '0', i: '1', l: '1', s: '5', b: '8', z: '2', g: '6' };
-export const rivalKey = (name) => nameKey(String(name || '').split('#')[0]).replace(/rn/g, 'm').replace(/vv/g, 'w').replace(/[oilsbzg]/g, (c) => LOOK[c]);
+const seen = (t) => look(t) || nameKey(t);
+export const rivalKey = (name) => seen(String(name || '').split('#')[0]).replace(/rn/g, 'm').replace(/vv/g, 'w').replace(/[oilsbzg]/g, (c) => LOOK[c]);
+// Les clés enregistrées avant gardent les lettres décorées (« vλ1λr »)
+const has = (r, key) => r.keys.has(key) || r.keys.has(rivalKey(key));
 
 // Élément le plus fréquent ; à égalité, le plus récent (les parties sont rangées de l'ancienne à la récente)
 function usual(list) {
@@ -27,6 +30,8 @@ export function rivalIndex(matches, cards = [], seen = []) {
   // Pseudos réunis à la main : ils mènent tous à la même fiche
   const owner = new Map();
   for (const c of cards) for (const k of c.also || []) if (k !== c.id) owner.set(k, c.id);
+  const ids = new Set(cards.map((c) => c.id));
+  for (const c of cards) for (const k of [c.id, ...(c.also || [])].map(rivalKey)) if (!ids.has(k) && !owner.has(k)) owner.set(k, c.id);
   const main = (key) => {
     let k = key;
     for (let i = 0; i < 5 && owner.has(k); i += 1) k = owner.get(k);
@@ -81,37 +86,61 @@ export function rivalChampions(r) {
 }
 
 export function searchRivals(index, text) {
-  const q = nameKey(String(text || '').split('#')[0]);
-  const look = rivalKey(text);
+  const q = seen(String(text || '').split('#')[0]);
+  const key = rivalKey(text);
   if (!q) return index;
   const rank = (r) => {
-    const names = [r.name, ...r.spellings].map(nameKey);
+    const names = [r.name, ...r.spellings].map(seen);
     if (names.includes(q)) return 0;
     if (names.some((n) => n.startsWith(q))) return 1;
-    if (names.some((n) => n.includes(q)) || [...r.keys].some((k) => k.includes(look))) return 2;
-    return [r.team, ...r.teams].some((t) => nameKey(t).includes(q)) ? 3 : 9;
+    if (names.some((n) => n.includes(q)) || [...r.keys].some((k) => k.includes(key))) return 2;
+    return [r.team, ...r.teams].some((t) => seen(t).includes(q)) ? 3 : 9;
   };
   return index.map((r) => ({ r, k: rank(r) })).filter((x) => x.k < 9).sort((a, b) => a.k - b.k || b.r.rows.length - a.r.rows.length).map((x) => x.r);
+}
+
+/* ---------- À qui est ce pseudo ? ---------- */
+
+// Largeur d'un pseudo à l'écran, à peu près. Le jeu ne coupe que ceux qui dépassent sa colonne : « VALAR MOR… » en fait presque 6, « Training » moins de 4.
+const width = (t) => [...String(t || '')].reduce((n, c) => n + (/[\s.'|iljI]/.test(c) ? 0.25 : /[frt]/.test(c) ? 0.35 : /[MWmw]/.test(c) ? 0.9 : /[\u2e80-\uffff]/.test(c) ? 1 : /\p{Lu}/u.test(c) ? 0.64 : 0.55), 0);
+
+// Donne la fiche de quelqu'un du club d'après un pseudo vu en jeu : c'est le sien, ou le seul qui commence ainsi quand le jeu l'a coupé
+export function whoIs(people) {
+  const owners = new Map();
+  for (const p of people) for (const k of namesOf(p).map(rivalKey)) if (k && (!owners.has(k) || owners.get(k).status === 'inactive')) owners.set(k, p);
+  const find = (name) => {
+    const k = rivalKey(name);
+    if (!k || owners.has(k) || width(name) < 4.8) return owners.get(k);
+    const near = new Set([...owners].filter(([x]) => x.startsWith(k)).map(([, p]) => p));
+    return near.size === 1 ? [...near][0] : undefined;
+  };
+  const known = new Map();
+  return (name) => {
+    if (!known.has(name)) known.set(name, find(name));
+    return known.get(name);
+  };
 }
 
 /* ---------- Un adversaire entré au club ---------- */
 
 export const namesOf = (p) => [String(p.riotId || '').split('#')[0], p.name, ...(p.names || [])].map((n) => String(n || '').trim()).filter(Boolean);
-const refused = (p, r) => (p.profile?.not || []).some((k) => r.keys.has(k));
+const refused = (p, r) => (p.profile?.not || []).some((k) => has(r, k));
 
 // Quelqu'un du club qu'on a croisé en face : la fiche qu'on tenait sur lui, retrouvée par son Riot ID ou ses pseudos.
 // people.profile garde les corrections faites à la main : { foe : la bonne fiche, not : [celles qui sont à quelqu'un d'autre] }
-export function foeOf(p, index) {
-  if (p.profile?.foe) return index.find((r) => r.keys.has(p.profile.foe)) || null;
-  const mine = new Set(namesOf(p).map(rivalKey).filter(Boolean));
-  return index.filter((r) => [...r.keys].some((k) => mine.has(k)) && !refused(p, r)).sort((a, b) => b.rows.length - a.rows.length)[0] || null;
+// whose : à qui est un pseudo, dans tout le club (whoIs)
+export function foeOf(p, index, whose = whoIs([p])) {
+  if (p.profile?.foe) return index.find((r) => has(r, p.profile.foe)) || null;
+  const his = (name) => { const x = whose(name); return !!x && x.id === p.id; };
+  return index.filter((r) => [...r.keys, r.name, ...r.spellings].some(his) && !refused(p, r)).sort((a, b) => b.rows.length - a.rows.length)[0] || null;
 }
 
 // Clé de l'adversaire -> membre du club
 export function clubMates(index, people) {
   const out = new Map();
+  const whose = whoIs(people);
   for (const p of people) {
-    const key = foeOf(p, index)?.key;
+    const key = foeOf(p, index, whose)?.key;
     if (key && (!out.has(key) || out.get(key).status === 'inactive')) out.set(key, p);
   }
   return out;

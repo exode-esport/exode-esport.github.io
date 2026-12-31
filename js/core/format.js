@@ -118,6 +118,11 @@ export const plural = (n, one, many = `${one}s`) => `${int(n)} ${Math.abs(n) >= 
 
 // Texte réduit à ses lettres et chiffres, dans tous les alphabets : sert à comparer et à chercher
 export const fold = (t) => String(t || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+// Lettres d'autres alphabets mises pour leur forme : « VΛLΛR ». Le jeu les montre, la lecture d'une capture en fait des lettres latines.
+const SHAPE = Object.fromEntries('aαаλδдʌ∆ᴀ bβвßʙ฿ cсϲᴄ¢ dđðᴅ eεеєξσςэəǝɛᴇ€ fƒꜰ gɢ hηнʜһ iιіıɪ jјᴊ kκкᴋ lłʟ£ mμмᴍ nνиπпɴ oοоøωθφфᴏ pρрþᴘ qǫ rяʀ sѕꜱ§$ tτтᴛ uцᴜ vᴠѵ wшщᴡ₩ xχх× yυуүʏ¥ zζᴢ'
+  .split(' ').flatMap(([to, ...from]) => from.map((c) => [c, to])));
+// Ce qu'on voit d'un nom : fold(), plus ces lettres-là
+export const look = (t) => fold([...String(t || '').normalize('NFKD').toLowerCase()].map((c) => SHAPE[c] || c).join(''));
 // Clé d'un nom propre. Un nom fait seulement de symboles garde les siens.
 export const nameKey = (t) => fold(t) || [...String(t || '').trim()].map((c) => c.codePointAt(0).toString(16)).join('-');
 

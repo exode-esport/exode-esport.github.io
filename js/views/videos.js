@@ -1,17 +1,18 @@
-// Vidéos : l'onglet qui les réunit toutes, le lecteur de la page d'un match, et l'ajout d'un lien.
+// Vidéos : l'onglet qui les réunit toutes, le lecteur de la page d'un match, et l'ajout d'une vidéo (fichier : voir upload.js, ou lien).
 import { h, mount, uid } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { state, matches, watched, matchOf, team, can } from '../core/store.js';
-import { save } from '../core/backend.js';
 import { readLink } from '../core/links.js';
-import { videosOf, allVideos } from '../core/videos.js';
+import { videosOf, allVideos, writeVideos as write } from '../core/videos.js';
+import { linked } from '../core/youtube.js';
 import { visit } from '../core/showcase.js';
 import * as f from '../core/format.js';
 import * as web from '../core/web.js';
-import { btn, iconBtn, chips, deck, empty, field, input, withHints, champIcon, row, sheet, menu, ask, toast, pickFrom, toggle } from '../ui/kit.js';
+import { btn, iconBtn, chips, segment, deck, empty, field, input, withHints, champIcon, row, sheet, menu, ask, toast, pickFrom, toggle } from '../ui/kit.js';
 import { go, link, ui } from '../app.js';
 import { LANES } from '../core/constants.js';
 import { teamBar, matchTypes, typeLabel, resultWord, sideNames } from './common.js';
+import { filePart } from './upload.js';
 
 const partName = (m, v) => (v.game !== null && m.games?.length > 1 ? `Partie ${v.game + 1}` : '');
 const heading = (m) => (m.watch ? sideNames(m).join(' – ') : `${resultWord(m)} contre ${m.opp?.name || 'Adversaire inconnu'}`);
@@ -46,7 +47,7 @@ export function Videos(_, { refresh }) {
       shown.length ? deck(shown.slice(0, st.show).map(({ m, v }) => h('a.film', { href: link(`video/${m.id}/${v.id}`) }, poster(m, v),
         h('b', heading(m)),
         h('small', [v.name, partName(m, v), typeLabel(m.type), f.day(m.at), !state.team && team(m.teamId)?.name].filter(Boolean).join(' · ')))), 330)
-        : empty('video', 'Aucune vidéo', write ? 'Ajoute le lien d’une vidéo : elle se regardera ici et dans la page de son match.' : 'Les vidéos des matchs apparaîtront ici.',
+        : empty('video', 'Aucune vidéo', write ? 'Ajoute une vidéo : elle se regardera ici et dans la page de son match.' : 'Les vidéos des matchs apparaîtront ici.',
           write && btn('Ajouter une vidéo', { kind: 'red', icon: 'plus', onclick: addTo })),
       shown.length > st.show && btn('Afficher plus', { block: true, onclick: () => { st.show += 24; refresh(); } }),
     ],
@@ -121,13 +122,28 @@ export function films(m, { want, game, on }) {
   };
 }
 
-const write = (m, fn) => save('matches', { id: m.id, videos: fn(videosOf(matchOf(m.id) || m)).map(({ id, url, name = '', game, show }) => ({ id, url, name, game, ...(show && { show }) })) });
-
 export const addVideo = (m, game, done) => mayEdit(m) && btn('Ajouter une vidéo', { icon: 'video', block: true, onclick: () => videoSheet(m, { game, done }) });
 
 /* ---------- Ajouter ou modifier ---------- */
 
+// way : 'file', la vidéo est dans cet appareil et part d'ici sur YouTube ; 'link', elle est déjà en ligne
 function videoSheet(m, { old, game = null, done } = {}) {
+  const both = !old && state.mode === 'online' && (linked() || can('club')); // un admin peut relier YouTube depuis ici
+  let way = both ? 'file' : 'link';
+  const tabs = h('div');
+  const zone = h('div');
+  const l = sheet({ title: old ? 'Modifier la vidéo' : 'Ajouter une vidéo', modal: true, body: h('div.stack-l', h('p.muted', [heading(m), f.day(m.at)].join(' · ')), both && tabs, zone) });
+  const close = () => l.close();
+  const draw = () => {
+    if (both) mount(tabs, segment([{ id: 'file', label: 'Depuis mes fichiers' }, { id: 'link', label: 'Avec un lien' }], way, (v) => { way = v; draw(); }, 'Où est la vidéo'));
+    const { body, foot } = way === 'file' ? filePart(m, { game: m.games?.length > 1 ? game : null, close }) : linkPart(m, { old, game, done, close });
+    mount(zone, body);
+    l.foot(foot);
+  };
+  draw();
+}
+
+function linkPart(m, { old, game, done, close }) {
   const several = m.games?.length > 1;
   const d = { url: old?.url || '', name: old?.name || '', game: old ? old.game : several ? game : null, show: !!old?.show };
   const hint = h('p.hint');
@@ -142,10 +158,8 @@ function videoSheet(m, { old, game = null, done } = {}) {
   const drawPart = () => mount(part, chips([{ id: null, label: 'Tout le match' }, ...m.games.map((_, i) => ({ id: i, label: `Partie ${i + 1}` }))], d.game, (v) => { d.game = v; drawPart(); }, { label: 'Partie filmée', wrap: true }));
   if (several) drawPart();
   const us = (m.games || []).flatMap((g) => g.p || []).map((p) => p.pid && state.data.people.get(p.pid)?.name).filter(Boolean);
-  const l = sheet({
-    title: old ? 'Modifier la vidéo' : 'Ajouter une vidéo', modal: true,
+  return {
     body: h('div.stack-l',
-      h('p.muted', [heading(m), f.day(m.at)].join(' · ')),
       h('div.stack', field('Lien de la vidéo', url), hint,
         h('div', btn('Coller', { small: true, icon: 'copy', onclick: async () => {
           const t = (await web.paste()).trim();
@@ -156,19 +170,19 @@ function videoSheet(m, { old, game = null, done } = {}) {
       several && h('div.field', h('b.label', 'Elle montre'), part),
       field('Nom', withHints(input({ value: d.name, maxlength: 60, placeholder: 'Facultatif', oninput: (e) => { d.name = e.target.value; } }), [...new Set(us)].map((n) => `Vue de ${n}`), { max: 5 }), { hint: 'Utile s’il y a plusieurs vidéos du même match.' }),
       visit().on && !m.watch && toggle('Montrer aux visiteurs', d.show, (v) => { d.show = v; }, { hint: 'Elle apparaîtra sur la page visiteurs, que tout le monde peut voir.' }),
-      h('details.help', h('summary', 'Ma vidéo est encore sur mon téléphone ou mon PC'),
+      !linked() && h('details.help', h('summary', 'Ma vidéo est encore sur mon téléphone ou mon PC'),
         h('ol.steps',
           h('li', h('div.stack', 'Envoie-la sur YouTube, avec l’app ou le site. Au-delà de 15 minutes, YouTube te demande une seule fois de confirmer ton compte.', h('div', btn('Ouvrir YouTube', { small: true, icon: 'external', onclick: () => web.openUrl('https://www.youtube.com/upload') })))),
           h('li', h('div', 'Dans « Visibilité », choisis « Non répertoriée » : seuls ceux qui ont le lien la verront.')),
           h('li', h('div', 'Copie son lien et colle-le ici.'))))),
-    foot: [btn('Annuler', { onclick: () => l.close() }), btn('Enregistrer', { kind: 'red', onclick: () => {
+    foot: [btn('Annuler', { onclick: close }), btn('Enregistrer', { kind: 'red', onclick: () => {
       const k = readLink(d.url);
       if (!k) { toast('Colle le lien entier de la vidéo', { kind: 'bad' }); url.focus(); return; }
       const v = { id: old?.id || uid(), url: k.url, name: d.name.trim(), game: d.game, show: d.show };
       write(m, (all) => (old ? all.map((x) => (x.id === old.id ? v : x)) : [...all, v]));
-      l.close();
+      close();
       toast(old ? 'Vidéo modifiée' : 'Vidéo ajoutée au match', { kind: 'good', action: old || done ? null : { label: 'Voir', run: () => go(`video/${m.id}/${v.id}`) } });
       done?.();
     } })],
-  });
+  };
 }

@@ -2,7 +2,7 @@
 // sont lues dans le navigateur et ne sont envoyées nulle part.
 import { h } from '../core/dom.js';
 import { icon } from '../core/icons.js';
-import { state, get, list, players, person, matches, watched, can, canEditPerson, teamsFor } from '../core/store.js';
+import { state, get, list, players, person, matches, watched, can, teamsFor } from '../core/store.js';
 import { save, remove } from '../core/backend.js';
 import * as reader from '../core/reader.js';
 import * as web from '../core/web.js';
@@ -21,6 +21,7 @@ import { phone } from '../core/device.js';
 import { go } from '../app.js';
 import { favourites } from './common.js';
 import { suggestFor } from './rivals.js';
+import { giveName } from './past.js';
 import { newMatch, draftMatch, saveDraft } from './match-edit.js';
 
 let pending = []; // tableaux des scores reçus, à ouvrir dans le formulaire : [{ data, res }]
@@ -286,9 +287,7 @@ function learn(rows) {
 
 function learnName(pid, name) {
   const p = person(pid);
-  if (!p || !can('people') || !canEditPerson(p) || f.nameKey(name).length < 3 || knownNames(p).some((n) => likeness(n, name) >= 0.7)) return;
-  for (const x of players()) if (x.id !== pid && x.names?.includes(name) && canEditPerson(x)) save('people', { id: x.id, names: x.names.filter((n) => n !== name) });
-  save('people', { id: pid, names: [...(p.names || []), name].slice(-4) });
+  if (p && can('people') && !knownNames(p).some((n) => likeness(n, name) >= 0.7)) giveName(pid, name);
 }
 
 /* ---------- Dans le formulaire de match ---------- */

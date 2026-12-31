@@ -14,6 +14,7 @@ import { phone, android, installed } from '../core/device.js';
 import * as web from '../core/web.js';
 import { installable, install } from '../core/install.js';
 import { leave } from '../core/voice.js';
+import { dropAll } from '../core/youtube.js';
 import { backupData, countText } from './admin.js';
 
 const pass = (props) => input({ type: 'password', required: true, ...props });
@@ -54,7 +55,7 @@ function deleteAccount() {
     title: 'Supprimer mon compte', ok: 'Supprimer définitivement', danger: true,
     intro: 'Ton compte et ton accès disparaissent pour de bon. Ta fiche et tes stats restent dans le club : demande à un admin de les supprimer si tu le souhaites.',
     fields: field('Mot de passe', pass({ autocomplete: 'current-password', oninput: (e) => { a = e.target.value; } })),
-    run: () => { leave(); return backend().deleteAccount(a); },
+    run: () => { leave(); dropAll(); return backend().deleteAccount(a); },
   });
 }
 
@@ -99,7 +100,7 @@ export function Settings() {
         online && row({ lead: icon('lock'), title: 'Changer mon mot de passe', onclick: changePassword, end: icon('right', 18) }),
         online && row({ lead: icon('logout'), title: 'Se déconnecter', onclick: async () => {
           const wait = state.pending ? ` ${f.plural(state.pending, 'changement')} en attente de réseau ${state.pending > 1 ? 'seront perdus' : 'sera perdu'}.` : '';
-          if (await ask({ title: 'Se déconnecter ?', text: `Les données de l’équipe seront effacées de cet appareil et reviendront à la prochaine connexion.${wait}`, ok: 'Se déconnecter' })) { leave(); backend().logout(); }
+          if (await ask({ title: 'Se déconnecter ?', text: `Les données de l’équipe seront effacées de cet appareil et reviendront à la prochaine connexion.${wait}`, ok: 'Se déconnecter' })) { leave(); dropAll(); backend().logout(); }
         } }))),
       installRow() && section('Cet appareil', null, h('div.rows', installRow())),
       !online && section('Partager avec l’équipe', null, h('div.card.stack', h('p.lead', 'Ce club n’est pas encore en ligne : toi seul le vois. Connecte la base en ligne pour que toute l’équipe partage les mêmes données.'),
@@ -115,6 +116,7 @@ export function Settings() {
         h('p', `EXODE ${APP_VERSION}`),
         h('p.muted', `Champions et images : Riot Games (Data Dragon ${DD_VERSION}).`),
         h('p.muted', 'Vocal : WebRTC, logiciel libre.'),
+        h('p', h('a.link', { href: 'confidentialite.html', target: '_blank', rel: 'noopener' }, 'Confidentialité')),
         android && !installed && h('p.muted', 'L’ancienne app Android (1.4.1) marche toujours, avec les mêmes comptes : ', h('button.link', { onclick: () => web.openUrl(`${web.home()}EXODE.apk`) }, 'la télécharger'), '.'),
         h('p.muted', 'EXODE n’est pas approuvée par Riot Games et ne reflète pas les opinions de Riot Games ni de toute personne impliquée dans la production ou la gestion des propriétés de Riot Games. Riot Games et toutes les propriétés associées sont des marques commerciales ou déposées de Riot Games, Inc.'))),
       online && btn('Supprimer mon compte', { kind: 'danger', small: true, onclick: deleteAccount }),

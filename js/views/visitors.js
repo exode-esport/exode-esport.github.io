@@ -10,7 +10,7 @@ import { ui } from '../app.js';
 import { rulesNeeded, safeUrl } from './common.js';
 import { denied } from './admin.js';
 
-const SEEN = ['Les équipes : pseudos, voies et staff', 'Les résultats : Victoire, Défaite ou Égalité', 'Les prochains scrims et matchs officiels', 'Les vidéos que tu choisis'];
+const SEEN = ['Les équipes : pseudos, voies et staff', 'Les résultats : Victoire, Défaite ou Égalité, avec le score', 'Les prochains scrims et matchs officiels', 'Les vidéos que tu choisis'];
 
 export function Visitors(_, { refresh }) {
   if (!can('club')) return denied;
@@ -23,7 +23,7 @@ export function Visitors(_, { refresh }) {
   const set = (x) => saveSettings({ ...state.settings, visit: { ...visit(), ...x } });
 
   const open = async (on, box) => {
-    if (on && !(await ask({ title: 'Ouvrir la page à tout le monde ?', text: 'Chacun pourra lire, sans compte, les pseudos des joueurs, les résultats et les prochains matchs. Les scores, les stats et tout le reste demandent toujours un compte.', ok: 'Ouvrir la page' }))) { box.checked = false; return; }
+    if (on && !(await ask({ title: 'Ouvrir la page à tout le monde ?', text: 'Chacun pourra lire, sans compte, les pseudos des joueurs, les résultats avec leur score et les prochains matchs. Les stats et tout le reste demandent toujours un compte.', ok: 'Ouvrir la page' }))) { box.checked = false; return; }
     set({ on });
     toast(on ? 'Page ouverte' : 'Page fermée', { kind: 'good' });
   };
@@ -55,7 +55,7 @@ export function Visitors(_, { refresh }) {
       h('div', btn('Enregistrer', { kind: 'red', onclick: submit }))),
       section('Ce que voient les visiteurs', null, h('div.card.stack',
         SEEN.map((t) => h('div.inline.nowrap', h('span', { style: { color: 'var(--win)' } }, icon('check', 20)), h('span', t))),
-        h('div.inline.nowrap', h('span', { style: { color: 'var(--red-2)' } }, icon('lock', 20)), h('span', 'Jamais les scores, les stats, les drafts, les notes, la discussion ni les présences'))),
+        h('div.inline.nowrap', h('span', { style: { color: 'var(--red-2)' } }, icon('lock', 20)), h('span', 'Jamais les stats, les drafts, les notes, la discussion ni les présences'))),
       h('p.muted', 'Pour cacher un joueur, un match ou un rendez-vous : ouvre-le, touche « Modifier », puis « Cacher aux visiteurs ». Pour montrer une vidéo : dans son match, touche les trois points à côté d’elle.')),
     ],
   };

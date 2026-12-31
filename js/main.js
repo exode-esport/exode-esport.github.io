@@ -12,6 +12,7 @@ import { Person } from './views/person.js';
 import { Matches, Match } from './views/matches.js';
 import { MatchEdit } from './views/match-edit.js';
 import { Videos } from './views/videos.js';
+import { YouTube, uploadBar } from './views/upload.js';
 import { Stats } from './views/stats.js';
 import { Calendar, EventView } from './views/calendar.js';
 import { Slots } from './views/slots.js';
@@ -30,6 +31,7 @@ import { Visitors } from './views/visitors.js';
 import { watchShowcase } from './core/showcase.js';
 import { watchImages } from './views/capture.js';
 import { voice } from './core/voice.js';
+import { uploads, dropAll } from './core/youtube.js';
 
 setRoutes([
   ['accueil', Home, 'accueil'],
@@ -60,6 +62,7 @@ setRoutes([
   ['admin', Admin, 'plus'],
   ['admin/club', Club, 'plus'],
   ['admin/visiteurs', Visitors, 'plus'],
+  ['admin/youtube', YouTube, 'plus'],
   ['admin/membres', Members, 'plus'],
   ['admin/droits', Rights, 'plus'],
   ['admin/stats', TrackedStats, 'plus'],
@@ -67,7 +70,7 @@ setRoutes([
   ['admin/sauvegarde', Backup, 'plus'],
   ['admin/regles', Rules, 'plus'],
   ['reglages', Settings, 'plus'],
-], gate, voiceBar, sideMenu);
+], gate, [voiceBar, uploadBar], sideMenu);
 
 onBackendError((e, what) => {
   console.error(what || '', e);
@@ -142,27 +145,29 @@ subscribe(() => {
 
 // Plus personne de connecté : ce compte ne laisse rien derrière lui
 subscribe(() => { if (state.phase === 'auth' && pref.get('chatSeen')) pref.set('chatSeen', null); });
+subscribe(() => { if (!['boot', 'app'].includes(state.phase) && uploads().length) dropAll(); });
 
 /* ---------- Nouvelle version du site ---------- */
 
 // sw.js garde tout le site dans l'appareil : il s'ouvre sans réseau, et toujours dans une version entière
 const worker = navigator.serviceWorker;
+const inUse = () => voice() || uploads().length > 0; // recharger la page couperait le vocal ou l'envoi d'une vidéo
 if (worker) {
-  const had = !!worker.controller;
+  let had = !!worker.controller; // faux à la toute première visite : la page vient du réseau, la recharger ne sert à rien
   let fresh = true; // la page vient de s'ouvrir : on peut encore changer de version sans gêner
   setTimeout(() => { fresh = false; }, 4000);
   worker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
     const use = () => reg.waiting?.postMessage('maintenant');
     const ready = () => {
       if (!reg.waiting || !worker.controller) return;
-      if (fresh && !voice()) use(); else toast('Nouvelle version d’EXODE', { action: { label: 'Mettre à jour', run: use }, ms: 20000 });
+      if (fresh && !inUse()) use(); else toast('Nouvelle version d’EXODE', { action: { label: 'Mettre à jour', run: () => { had = true; use(); } }, ms: 20000 });
     };
     ready();
     reg.addEventListener('updatefound', () => { const w = reg.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed') ready(); }); });
     let last = Date.now();
     document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last > 36e5) { last = Date.now(); reg.update().catch(() => {}); } });
   }).catch((e) => console.warn('Site non gardé dans l’appareil', e));
-  worker.addEventListener('controllerchange', () => { if (had && !voice()) location.reload(); });
+  worker.addEventListener('controllerchange', () => { if (had && !inUse()) location.reload(); });
 }
 
 /* ---------- Démarrage ---------- */

@@ -18,6 +18,7 @@ import { teamBar, matchRow, watchedRow, sideNames, typeLabel } from './common.js
 import { RIOT_ID } from './person-edit.js';
 import { wrstatsUrl } from './person.js';
 import { newMatch } from './match-edit.js';
+import { memberAction } from './past.js';
 
 export const everyone = () => rivalIndex(matches(), list('rivals'), watched());
 const matesAmong = (index) => clubMates(index, list('people')); // adversaires qui ont maintenant leur fiche chez nous
@@ -178,6 +179,7 @@ export function Rival({ id }) {
   const actions = write && iconBtn('more', 'Actions', () => menu(r.name, [
     { icon: 'edit', label: 'Modifier la fiche', run: () => rivalSheet(r) },
     all.length > 1 && { icon: 'link', label: 'Réunir avec un autre pseudo', run: () => pickTwin(r, all) },
+    !mate && memberAction(r),
     ...(card?.also || []).filter((k) => k !== rivalKey(r.name)).map((k) => ({ icon: 'transfer', label: `Séparer « ${r.spellings.find((n) => rivalKey(n) === k) || k} »`, run: () => { save('rivals', { id: r.key, also: card.also.filter((x) => x !== k) }); toast(card.note ? `Pseudos séparés. La note reste sur ${r.name}.` : 'Pseudos séparés', { kind: 'good' }); } })),
     card && { icon: 'trash', label: 'Supprimer la fiche', danger: true, run: async () => {
       if (!(await ask({ title: `Supprimer la fiche de ${r.name} ?`, danger: true, ok: 'Supprimer', text: `Sa note, son Riot ID et ses champions connus seront effacés pour toute l’équipe.${rows.length ? ' Ses parties restent.' : ''}` }))) return;

@@ -1,5 +1,5 @@
 // Outils communs à la lecture des captures : ranger des mots d'après leur place sur l'image. Un mot : { t, x, y, w, h, cx, cy }.
-import { fold } from './format.js';
+import { fold, look } from './format.js';
 
 const WINS = ['victoire', 'victory', 'victoria', 'vittoria', 'vitoria', 'sieg', 'zafer', 'zwyciestwo', 'победа'];
 const LOSSES = ['defaite', 'defeat', 'derrota', 'sconfitta', 'niederlage', 'verloren', 'yenilgi', 'bozgun', 'porazka', 'поражение'];
@@ -72,8 +72,8 @@ export function agreed(names) {
 
 // Ressemblance entre deux pseudos, de 0 à 1 ; tolère les fautes de lecture et les noms coupés
 export function likeness(a, b) {
-  const x = fold(a);
-  const y = fold(b);
+  const x = look(a);
+  const y = look(b);
   if (!x || !y) return 0;
   if (x === y) return 1;
   const short = Math.min(x.length, y.length);

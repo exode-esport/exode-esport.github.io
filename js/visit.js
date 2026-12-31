@@ -41,6 +41,7 @@ const tint = (c) => ({ '--tc': /^#[0-9a-f]{6}$/i.test(c || '') ? c : 'var(--silv
 const inside = () => h('a.cut.in', { href: './#/accueil' }, 'Espace membres');
 const part = (id, title, ...kids) => h('section.v-part', { id, 'aria-label': title }, h('h2', title), kids);
 const WORD = { win: 'Victoire', loss: 'Défaite', draw: 'Égalité' };
+const points = (r) => r.score?.join('–') || ''; // parties gagnées par chacun, nous d'abord
 
 function draw(page) {
   const club = page.club;
@@ -83,7 +84,7 @@ function draw(page) {
   const line = (r) => {
     const film = films.find((v) => v.r === r);
     return h('li.res', { class: r.r },
-      h('b', WORD[r.r]),
+      h('b', WORD[r.r]), r.score && h('em', points(r)),
       h('div', h('strong', r.opp ? `contre ${r.opp}` : r.type), h('small', [r.opp && r.type, r.comp, f.day(r.at)].filter(Boolean).join(' · '))),
       film && h('button', { 'aria-label': `Voir la vidéo : ${versus(r)}`, onclick: () => play(film) }, icon('play', 20)));
   };
@@ -111,7 +112,7 @@ function draw(page) {
   const parts = [
     next.length > 0 && part('matchs', next.length > 1 ? 'Prochains matchs' : 'Prochain match', plate, agenda),
     columns.length > 0 && part('resultats', 'Résultats', h('div.v-cols', columns)),
-    films.length > 0 && part('videos', 'Vidéos', h('ul.v-films', films.map((v) => h('li', v.box, h('b', v.label), h('small', [v.name && versus(v.r), WORD[v.r.r], f.day(v.r.at)].filter(Boolean).join(' · ')))))),
+    films.length > 0 && part('videos', 'Vidéos', h('ul.v-films', films.map((v) => h('li', v.box, h('b', v.label), h('small', [v.name && versus(v.r), `${WORD[v.r.r]} ${points(v.r)}`.trim(), f.day(v.r.at)].filter(Boolean).join(' · ')))))),
     roster.length > 0 && part('equipes', roster.length > 1 ? 'Les équipes' : 'L’équipe', roster),
   ].filter(Boolean);
 
@@ -122,7 +123,7 @@ function draw(page) {
       h('section.v-hero', { id: 'haut', 'aria-label': club.name }, h('h1', banner()), h('p', page.about || 'Équipe Wild Rift'),
         page.links?.length > 0 && h('div.v-links', page.links.map(site).filter(Boolean).map((l) => h('a.cut', { href: l.url, target: '_blank', rel: 'noopener' }, l.name)))),
       parts, !parts.length && h('p.lead.center', 'Les résultats et les prochains matchs arrivent bientôt.')),
-    h('footer.v-foot', emblem(), h('p', 'EXODE n’est pas approuvée par Riot Games et ne reflète pas les opinions de Riot Games ni de toute personne impliquée dans la production ou la gestion des propriétés de Riot Games. Riot Games et toutes les propriétés associées sont des marques commerciales ou déposées de Riot Games, Inc.'), inside())));
+    h('footer.v-foot', emblem(), h('p', 'EXODE n’est pas approuvée par Riot Games et ne reflète pas les opinions de Riot Games ni de toute personne impliquée dans la production ou la gestion des propriétés de Riot Games. Riot Games et toutes les propriétés associées sont des marques commerciales ou déposées de Riot Games, Inc.'), h('a.link', { href: 'confidentialite.html' }, 'Confidentialité'), inside())));
   document.title = club.name;
 }
 

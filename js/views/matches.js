@@ -15,6 +15,7 @@ import { newMatch } from './match-edit.js';
 import { films, addVideo } from './videos.js';
 import { videosOf } from '../core/videos.js';
 import { rivalPath, rivalTeamPath } from './rivals.js';
+import { identify, inGame } from './past.js';
 
 /* ---------- Liste ---------- */
 
@@ -69,15 +70,17 @@ function badges(p) {
 
 const outcome = (win) => (win === true ? 'Victoire' : win === false ? 'Défaite' : 'À compléter');
 
-function board(list, { title, win, enemy, titleTo }) {
+// who : demande qui est un joueur de chez nous que le site n'a pas reconnu
+function board(list, { title, win, enemy, titleTo, who }) {
   if (!list?.length) return null;
   return h('div.rows', h('div.board-h', titleTo ? h('a.link', { href: link(titleTo) }, title) : h('span', title), h('span', { class: win === true ? 'w' : win === false ? 'l' : 'muted' }, outcome(win))),
     [...list].sort(byLane).map((p) => {
       const to = enemy ? p.name && rivalPath(p.name) : p.pid && person(p.pid) && `fiche/${p.pid}`;
+      const unknown = !enemy && !p.pid && who;
       const inner = [champIcon(p.champ, 42),
-        h('span.pl-n', h('b', p.lane && lane(p.lane, 15), h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis' } }, playerLabel(p))), h('small', enemy && !p.name ? laneOf(p.lane)?.label : p.champ ? champName(p.champ) : 'Champion non indiqué')),
+        h('span.pl-n', h('b', p.lane && lane(p.lane, 15), h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis' } }, playerLabel(p))), h('small', enemy && !p.name ? laneOf(p.lane)?.label : [inGame(person(p.pid)), p.champ ? champName(p.champ) : 'Champion non indiqué'].filter(Boolean).join(' · '), unknown && !p.guest && [' · ', h('span', { style: { color: 'var(--red-2)' } }, 'Qui est-ce ?')])),
         h('span.pl-k', h('b', kda(p)), h('small', { style: { display: 'flex', gap: '4px', justifyContent: 'flex-end' } }, badges(p)))];
-      return to ? h('a.pl', { href: link(to) }, inner) : h('div.pl', inner);
+      return to ? h('a.pl', { href: link(to) }, inner) : unknown ? h('button.pl', { onclick: () => who(p) }, inner) : h('div.pl', inner);
     }));
 }
 
@@ -166,7 +169,7 @@ export function Match({ id, film }, { refresh }) {
         edit && btn('Ajouter le détail', { kind: 'red', onclick: () => go(`match/${id}/modifier`) })),
       // Les deux équipes côte à côte, comme dans le jeu ; l'une sous l'autre à droite de la vidéo, quand il y en a une
       (g.p?.length > 0 || g.e?.length > 0) && h('div', { class: both && !player ? 'cols stack-l' : 'stack-l' },
-        board(g.p, { title: us, win: g.win, enemy: !!m.watch, titleTo: m.watch && m.opp0?.name && rivalTeamPath(m.opp0.name) }),
+        board(g.p, { title: us, win: g.win, enemy: !!m.watch, titleTo: m.watch && m.opp0?.name && rivalTeamPath(m.opp0.name), who: edit && ((p) => identify(m, st.game, p)) }),
         board(g.e, { title: them, win: typeof g.win === 'boolean' ? !g.win : null, enemy: true, titleTo: m.opp?.name && rivalTeamPath(m.opp.name) })));
     mount(versusBox, (totals.length > 0 || firsts.length > 0) && section('Face à face', null, h('div.card', totals.length > 0 && versus(totals, us, them),
       firsts.length > 0 && h('div.inline', { style: { marginTop: '14px', gap: '7px' } }, firsts.map((x) => tag(`${x.label} : ${m.watch ? (g.first[x.k] === 'us' ? us : them) : g.first[x.k] === 'us' ? 'nous' : 'eux'}`, g.first[x.k] === 'us' ? 'silver' : ''))))));
