@@ -26,6 +26,7 @@ import { newMatch, draftMatch, saveDraft } from './match-edit.js';
 let pending = []; // tableaux des scores reçus, à ouvrir dans le formulaire : [{ data, res, ready }] ; ready : déjà passé par analyse()
 let spot = null; // numéro de la partie que le premier complète, si elle est déjà enregistrée
 let loose = []; // pages de stats lues qui attendent leur tableau des scores : [{ data, res }]
+let strays = []; // parmi elles, celles choisies avec les derniers tableaux et qui n'y ont pas encore trouvé leur place
 let form = null; // formulaire de match à l'écran : { el, read(images) }
 
 const everyMatch = () => [...matches(), ...watched()];
@@ -177,6 +178,7 @@ function receive({ boards, pages, none }) {
     return;
   }
   loose = [...loose, ...pages].slice(-14);
+  strays = pages;
   const [{ data, res }] = boards;
   const at = data.at || Date.now();
   const draft = draftMatch();
@@ -242,35 +244,41 @@ function addPages(pages, games) {
   return { used, skipped };
 }
 
-const pagesAdded = (skipped, where = '') => toast(`Dégâts et soins ajoutés${where}${skipped ? `. ${f.plural(skipped, 'nombre illisible', 'nombres illisibles')} : à compléter à la main` : ''}`, { kind: 'good', ms: 6000 });
+const pagesAdded = (skipped, where = '') => toast(`Dégâts, soins et shield ajoutés${where}${skipped ? `. ${f.plural(skipped, 'nombre illisible', 'nombres illisibles')} : à compléter à la main` : ''}`, { kind: 'good', ms: 6000 });
 
-// Elles complètent un match déjà enregistré : les pseudos et les nombres communs disent lequel
-function filePages(pages) {
+// Elles complètent un match déjà enregistré : les pseudos et les nombres communs disent lequel. here : match ouvert dans le formulaire, où elles n'ont pas leur place
+function filePages(pages, here) {
   let rest = pages;
   for (const m of everyMatch().sort((a, b) => b.at - a.at).slice(0, 60)) {
     if (!rest.length) break;
-    if (!can('matches', m.teamId || '')) continue;
+    if (m.id === here?.id || !can('matches', m.teamId || '')) continue;
     const games = structuredClone(m.games || []);
     const { used, skipped } = addPages(rest, games);
     if (!used.length) continue;
     save('matches', m.watch ? { id: m.id, seen: games } : { id: m.id, games });
     rest = rest.filter((p) => !used.includes(p));
     pagesAdded(skipped, m.opp?.name && !m.watch ? ` au match contre ${m.opp.name}` : ' au match');
-    if (!rest.length) go(`match/${m.id}`);
+    if (!rest.length && !here?.id && !(here && draftMatch())) go(`match/${m.id}`); // sans quitter une saisie commencée
   }
   if (rest.length) keepPages(rest);
 }
 
 function keepPages(pages) {
   loose = [...loose, ...pages].slice(-14);
-  toast('Dégâts et soins lus. Il manque la capture du tableau des scores de cette partie.', { ms: 6000 });
+  toast('Dégâts, soins et shield lus. Ajoute aussi la capture du tableau des scores de cette partie.', { ms: 8000 });
+}
+
+// Choisie avec des tableaux, mais d'une autre partie : on le dit, sinon on croit qu'elle n'a pas été lue
+function alone() {
+  const n = strays.length;
+  strays = [];
+  if (n) toast(`${n > 1 ? `${n} pages de stats viennent` : 'La page de stats vient'} d’une autre partie : ni le même or, ni le même score.`, { kind: 'bad', ms: 8000 });
 }
 
 /* ---------- Tout ce que le tableau montre ---------- */
 
 async function analyse({ data, res }, people) {
   res.pages = [];
-  res.mine = people.length ? clubSide(res.sides, people) : 0;
   try {
     const img = await image(data, res);
     recheck(img, res.sides, res.grid);
@@ -306,9 +314,11 @@ async function analyse({ data, res }, people) {
     if (!pairs) continue;
     fill(page.res, pairs, { review: true });
     res.pages.push(page);
+    strays = strays.filter((p) => p !== page);
     res.totals ??= page.res.totals; // le score final est aussi écrit sur la page de stats
   }
   if (res.pages.length) settle(res);
+  res.mine = people.length ? clubSide(res.sides, people) : 0; // une fois les pseudos relus de près
   return res;
 }
 
@@ -366,6 +376,7 @@ export function captureButton({ getMatch, game, next, apply, changed, dated, unu
       const club = players(getMatch().teamId || undefined);
       await analyse(board, club.length ? [...club, ...players().filter((p) => !club.includes(p))] : players()).finally(() => t.remove());
       board.ready = true;
+      if (!rest.length) alone();
     }
     const { data, res } = board;
     review(data, res, {
@@ -389,11 +400,12 @@ export function captureButton({ getMatch, game, next, apply, changed, dated, unu
   const sort = ({ boards, pages, none }, target) => {
     if (boards.length) {
       loose = [...loose, ...pages].slice(-14);
+      strays = pages;
       open(boards, target);
     } else if (pages.length) {
       const { used, skipped } = addPages(pages, getMatch().games);
       if (used.length) { changed(); pagesAdded(skipped); }
-      if (used.length < pages.length) keepPages(pages.filter((p) => !used.includes(p)));
+      if (used.length < pages.length) filePages(pages.filter((p) => !used.includes(p)), getMatch());
     } else if (none.length) nothing(none);
   };
   if (pending.length) {
@@ -414,7 +426,7 @@ export function captureButton({ getMatch, game, next, apply, changed, dated, unu
   const b = btn('Remplir avec une capture', { kind: 'silver', icon: 'camera', block: true, onclick: async () => read(await chooseImages()) });
   form = { el: b, read };
   return h('div.stack', { style: { gap: '9px' } }, b, h('p.muted', { style: { textAlign: 'center' } },
-    'Choisis le tableau des scores. Si tu veux aussi les dégâts et les soins, ajoute en même temps la première page de l’onglet Stats.',
+    'Choisis le tableau des scores. Si tu veux aussi les dégâts, les soins et le shield, ajoute en même temps la première page de l’onglet Stats.',
     !phone && ' Tu peux aussi coller une capture avec Ctrl+V, ou la glisser ici.',
     android && installed && ' Depuis ta galerie, « Partager » puis EXODE marche aussi.'));
 }
@@ -506,7 +518,7 @@ function review(data, res, { getMatch, game, apply, dated, after, other, complet
       twice ? h('div.notice', icon('warn', 20), h('div.stack', h('p', twice.text), (twice.game || twice.id) && h('div', btn('La compléter', { small: true, icon: 'edit', onclick: () => { l.close(); complete(twice); } })))) : rank > 1 && h('div.notice', icon('swords', 20), h('p', `Partie ${rank} du match${getMatch().opp?.name ? ` contre ${getMatch().opp.name}` : ''}.`)),
       data.preview && h('img.shot', { src: data.preview, alt: 'Capture lue' }),
       h('p.lead', todo ? `${f.plural(all.length, 'joueur')} lu${all.length > 1 ? 's' : ''}. ${f.plural(todo, 'case')} à vérifier, entourée${todo > 1 ? 's' : ''} en rouge.` : `${f.plural(all.length, 'joueur')} lu${all.length > 1 ? 's' : ''}, rien ne manque. Compare avec l’image, puis valide.`),
-      (res.checked || res.pages.length > 0) && h('p.muted', [res.checked && 'Les kills tombent juste avec le total des équipes.', res.pages.length > 0 && 'Dégâts et soins repris de l’onglet Stats.'].filter(Boolean).join(' ')),
+      (res.checked || res.pages.length > 0) && h('p.muted', [res.checked && 'Les kills tombent juste avec le total des équipes.', res.pages.length > 0 && 'Dégâts, soins et shield repris de l’onglet Stats.'].filter(Boolean).join(' ')),
       res.sides.length > 1 && field('Sur l’image, notre équipe est', segment([{ id: 0, label: 'À gauche' }, { id: 1, label: 'À droite' }, { id: null, label: 'Absente' }], mine, (v) => { if (v === mine) return; mine = v; guess(); draw(); }, 'Notre équipe')),
       mine === null && h('div.notice', icon('eye', 20), h('p', `Aucun joueur ${/^[aeiouyéèê]/i.test(club) ? 'd’' : 'de '}${club} : les deux équipes iront dans les adversaires, avec leurs stats à elles. Rien ne comptera pour vous.`)),
       h('div.fields',

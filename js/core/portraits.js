@@ -5,7 +5,7 @@ import { CHAMPIONS } from '../data/champions.js';
 const SIZE = 60; // côté d'une icône sur la planche (fabriquée par outils/essais/portraits.py)
 const PER_ROW = 12;
 // Portraits découpés dans de vraies captures, quand le jeu n'a pas repris l'icône officielle (img/portraits-jeu.jpg, par portraits_jeu.py)
-const IN_GAME = ['nautilus', 'gragas', 'morgana', 'miss-fortune', 'chogath', 'fiora', 'mordekaiser', 'jinx', 'alistar'];
+const IN_GAME = ['nautilus', 'gragas', 'morgana', 'miss-fortune', 'chogath', 'fiora', 'mordekaiser', 'jinx', 'alistar', 'braum', 'ryze'];
 const EDGE = 0.92; // le bord des icônes est noirci
 const SURE = 0.7; // en dessous, ou trop proche du deuxième, on ne remplit pas
 const GAP = 0.09;

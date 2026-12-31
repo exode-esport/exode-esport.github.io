@@ -107,7 +107,7 @@ function statTable(list, title) {
   if (!cols.length && !custom.length) return null;
   return h('div.card.flush', table([
     { label: title, get: (p) => playerLabel(p) },
-    ...cols.map((s) => ({ label: s.short, title: s.label, num: true, get: (p) => f.compact(p[s.k]) })),
+    ...cols.map((s) => ({ label: s.short.split('/').flatMap((t, i) => (i ? ['/', h('br.tel'), t] : [t])), title: s.label, num: true, get: (p) => f.compact(p[s.k]) })),
     ...custom.map((c) => ({ label: c.label, num: true, get: (p) => f.dec(p.x?.[c.id]) })),
   ], [...list].sort(byLane)));
 }

@@ -106,7 +106,7 @@ export function readPage(words, res) {
   if (!page || page.s < 0.6) return false;
 
   Object.assign(res, header(words, rows[0] - 0.7 * pitch, res.height), { kind: 'stats', page: page.p.id, sure: page.s });
-  const totals = res.above.filter((w) => /^\d{1,3}$/.test(w.t) && w.h > 1.5 * h).sort((a, b) => a.x - b.x);
+  const totals = res.above.filter((w) => /^\d{1,3}$/.test(w.t) && w.h > 1.5 * h && w.cy < rows[0] - pitch && (w.c ?? 1) > 0.8).sort((a, b) => a.x - b.x); // sans la flèche ni les icônes des colonnes, parfois lues comme des chiffres
   if (totals.length === 2) res.totals = totals.map((w) => num(w.t));
   res.sides = tables.map((t, i) => rows.map((y, r) => {
     const label = join(names[r].filter((w) => w.x > lefts[i] - 0.15 * pitch && w.x < lefts[i] + 0.75 * count * step - 0.3 * pitch));
@@ -126,10 +126,13 @@ export function readPage(words, res) {
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
+// L'or monte encore un peu entre la fin de la partie et l'onglet Stats : à quelques points près, c'est le même
+const close = (a, b) => isNum(a) && isNum(b) && Math.abs(a - b) <= 20;
+
 // Qui est qui, d'après les pseudos, ou l'or quand un pseudo est illisible. Ceux qui restent sont appariés par leur place : les deux
 // écrans ont le même ordre (ordered : l'autre équipe l'a confirmé).
 function pair(list, rows, spell, ordered) {
-  const alike = (x, r) => Math.max(isNum(x.gold) && x.gold === r.gold ? 0.9 : 0, ...spell(r).filter(Boolean).map((n) => likeness(x.name, n)));
+  const alike = (x, r) => Math.max(close(x.gold, r.gold) ? (x.gold === r.gold ? 0.9 : 0.85) : 0, ...spell(r).filter(Boolean).map((n) => likeness(x.name, n)));
   const all = list.flatMap((x, i) => rows.map((r, j) => ({ i, j, s: alike(x, r) })));
   const out = [];
   for (const p of all.sort((a, b) => b.s - a.s)) if (p.s >= 0.7 && !out.some((o) => o.i === p.i || o.j === p.j)) out.push(p);
@@ -141,7 +144,7 @@ function pair(list, rows, spell, ordered) {
 
 // Paires [joueur de la page, ligne de la partie] si c'est bien la même partie, sinon null. sides : les deux équipes de la partie ;
 // spell(r) : les pseudos connus d'une ligne. Ils ne suffisent pas : d'une partie à l'autre d'un match, ce sont les mêmes.
-// Il faut aussi le même or, ou à défaut le même score final.
+// Il faut aussi le même or, ou à peu près le même avec le même score, ou à défaut le même score final.
 export function pairUp(page, sides, spell = (r) => [r.name, r.alt]) {
   const keys = pageOf(page.page)?.keys?.filter(Boolean) || [];
   let best = null;
@@ -150,25 +153,29 @@ export function pairUp(page, sides, spell = (r) => [r.name, r.alt]) {
     const all = tables.flatMap((l, i) => { const o = tables[1 - i] || []; return !l.length && o.length >= 3 && o.every((p) => p.same) && sides[turn[i]] ? pair(page.sides[i], sides[turn[i]], spell, true) : l; });
     const named = all.filter((p) => p.s >= 0.8).length;
     if (named < 3 || (best && named <= best.named)) continue;
-    const both = all.flatMap(({ x, r }) => keys.filter((k) => isNum(x[k]) && isNum(r[k]) && !x.doubt?.includes(k)).map((k) => x[k] === r[k]));
+    const both = all.flatMap(({ x, r }) => keys.filter((k) => isNum(x[k]) && isNum(r[k]) && !x.doubt?.includes(k)).map((k) => [k, x[k], r[k]]));
+    const agree = (part) => both.filter(([k, a, b]) => (k === 'gold' ? close(a, b) || Math.abs(a - b) <= part * b : a === b)).length >= 0.6 * both.length;
     const kills = turn.map((t) => (sides[t]?.length && sides[t].every((r) => isNum(r.k)) ? sides[t].reduce((s, r) => s + r.k, 0) : null));
-    const score = page.totals && kills.every(isNum) ? page.totals.every((v, i) => v === kills[i]) : null;
-    const same = both.length >= 3 ? both.filter(Boolean).length >= 0.6 * both.length : score ?? named >= 6;
+    const off = page.totals && kills.every(isNum) ? Math.max(...page.totals.map((v, i) => Math.abs(v - kills[i]))) : null; // écart entre les deux scores
+    const same = both.length >= 3 ? agree(0) || (off !== null && off <= 1 && agree(0.03)) : off === null ? named >= 6 : off === 0;
     if (same) best = { named, all };
   }
   return best?.all || null;
 }
 
-// Copie les nombres de la page. L'or était déjà là : identique sur les deux écrans, il est sûr.
+// Copie les nombres de la page. L'or était déjà là : retrouvé sur les deux écrans, il est sûr.
 // Un nombre hésitant est laissé à vérifier (relu : écran « Capture lue »), sinon laissé vide. Renvoie ce qui a été laissé vide.
 export function fill(page, pairs, { review = false } = {}) {
   let skipped = 0;
+  // L'or a pu monter entre les deux écrans, d'à peu près autant pour tous : celui du tableau reste, et il est confirmé
+  const drift = median(pairs.filter(({ x, r }) => isNum(x.gold) && isNum(r.gold)).map(({ x, r }) => x.gold - r.gold)) || 0;
+  const agrees = (x, r, k) => (k === 'gold' ? Math.abs(x.gold - r.gold - drift) <= Math.abs(drift) : x[k] === r[k]);
   for (const { x, r } of pairs) {
     for (const k of pageOf(page.page).keys) {
       if (!k || !isNum(x[k])) continue;
       const shaky = !!x.doubt?.includes(k);
       const mark = (on) => { if (review) r.doubt = [...(r.doubt || []).filter((v) => v !== k), ...(on ? [k] : [])]; };
-      if (isNum(r[k]) && r[k] === x[k]) mark(false);
+      if (isNum(r[k]) && agrees(x, r, k)) mark(false);
       else if (!isNum(r[k]) || (review && r.doubt?.includes(k) && !shaky)) {
         if (shaky && !review) { skipped += 1; continue; }
         r[k] = x[k];

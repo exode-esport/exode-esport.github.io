@@ -114,7 +114,7 @@ const METRICS = [
   { k: 'dmg', label: 'Dégâts / partie', group: 'Combat', fmt: 'compact', stat: 'dmg', calc: (r) => mean(r, (x) => x.p.dmg) },
   { k: 'dshare', label: "Part des dégâts de l'équipe", group: 'Combat', fmt: 'pct', stat: 'dmg', calc: (r) => ratio(r, (x) => x.p.dmg, (x) => sideTotal(x.g.p, 'dmg')) },
   { k: 'taken', label: 'Dégâts subis / partie', group: 'Combat', fmt: 'compact', stat: 'taken', calc: (r) => mean(r, (x) => x.p.taken) },
-  { k: 'heal', label: 'Soins / partie', group: 'Combat', fmt: 'compact', stat: 'heal', calc: (r) => mean(r, (x) => x.p.heal) },
+  { k: 'heal', label: 'Soins et shield / partie', group: 'Combat', fmt: 'compact', stat: 'heal', calc: (r) => mean(r, (x) => x.p.heal) },
   { k: 'cc', label: 'Contrôles (s) / partie', group: 'Combat', fmt: 'dec1', stat: 'cc', calc: (r) => mean(r, (x) => x.p.cc) },
   { k: 'mk', label: 'Triplés ou mieux', group: 'Combat', fmt: 'int', total: true, stat: 'mk', calc: (r) => count(r, (x) => x.p.mk >= 3) },
   { k: 'fb', label: 'Premiers sangs', group: 'Combat', fmt: 'int', total: true, calc: (r) => count(r.filter((x) => x.g.first?.fb), (x) => x.p.fb === true) },

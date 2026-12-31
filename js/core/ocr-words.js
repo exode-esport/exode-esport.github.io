@@ -71,9 +71,10 @@ export function agreed(names) {
 }
 
 // Ressemblance entre deux pseudos, de 0 à 1 ; tolère les fautes de lecture et les noms coupés
+const shape = (t) => look(t).replace(/0/g, 'o'); // zéro ou O : la lecture ne sait pas, « MN0 » devient « MNO »
 export function likeness(a, b) {
-  const x = look(a);
-  const y = look(b);
+  const x = shape(a);
+  const y = shape(b);
   if (!x || !y) return 0;
   if (x === y) return 1;
   const short = Math.min(x.length, y.length);

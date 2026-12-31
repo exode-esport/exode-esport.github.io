@@ -58,10 +58,11 @@ function side(words, rows, pitch, from, to, gold, { cols, pts }) {
   const inside = words.filter((w) => w.cx > from && w.cx < to);
   if (!cols) return null;
   const first = cols[0].at;
-  // Les pseudos sont alignés, à la même distance des kills sur tous les écrans. Ce qui est lu à leur gauche (icône d'une voie) n'en fait pas partie.
+  // Les pseudos sont alignés, à peu près à la même distance des kills sur tous les écrans. Ce qui est lu à leur gauche (icône d'une voie, une ou deux lettres) n'en fait pas partie.
   const step = (cols[2].at - first) / 2;
-  const left = groups(inside.filter((w) => line(w) >= 0), 'x', 0.1 * pitch).filter((g) => new Set(g.items.map(line)).size >= 3 && Math.abs((first - g.at) / step - 4.8) < 0.45)
-    .sort((a, b) => b.items.length - a.items.length)[0]?.at ?? first - (from ? 4.78 : 4.65) * step;
+  const letters = (g) => g.items.reduce((t, w) => t + w.t.length, 0);
+  const left = groups(inside.filter((w) => line(w) >= 0), 'x', 0.1 * pitch).filter((g) => new Set(g.items.map(line)).size >= 3 && Math.abs((first - g.at) / step - 5) < 0.75)
+    .sort((a, b) => letters(b) - letters(a))[0]?.at ?? first - (from ? 4.78 : 4.65) * step;
   // Sur les anciens écrans, le niveau, sous le portrait, donne la place du portrait. Un chiffre tout seul est une icône mal lue.
   const levels = groups(inside.filter((w) => w.cx < first - 0.8 * pitch && rows.some((y) => w.cy - y > 0.2 * pitch && w.cy - y < 0.6 * pitch) && small(w.t) !== null && small(w.t) <= 20), 'cx', 0.16 * pitch)
     .filter((g) => g.at < left - 0.2 * pitch && new Set(g.items.map((w) => rows.filter((y) => y < w.cy).length)).size >= Math.min(3, rows.length - 1)).sort((a, b) => b.items.length - a.items.length)[0];

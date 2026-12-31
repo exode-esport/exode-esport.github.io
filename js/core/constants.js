@@ -63,7 +63,7 @@ export const PLAYER_STATS = [
   { k: 'gold', label: 'Or', short: 'Or' },
   { k: 'dmg', label: 'Dégâts aux champions', short: 'Dégâts' },
   { k: 'taken', label: 'Dégâts subis', short: 'Subis' },
-  { k: 'heal', label: 'Soins et boucliers', short: 'Soins' },
+  { k: 'heal', label: 'Soins et boucliers (shield)', short: 'Soins/shield' },
   { k: 'pts', label: 'Performance (note chiffrée du jeu)', short: 'Perf' }, // 410, 652… à droite de l'or ; le meilleur est MVP ou SVP
   { k: 'tdmg', label: 'Dégâts aux tours', short: 'Tours' },
   { k: 'cs', label: 'Sbires et monstres', short: 'Sbires' },
