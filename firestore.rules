@@ -1,0 +1,272 @@
+rules_version = '2';
+
+// EXODE : droits vérifiés par le serveur, quoi que fasse le site.
+// À coller dans Firebase > Firestore Database > Règles, puis « Publier ».
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Outils ----------
+    function memberRef(uid) { return /databases/$(database)/documents/members/$(uid); }
+    function personRef(id)  { return /databases/$(database)/documents/people/$(id); }
+    function inviteRef(c)   { return /databases/$(database)/documents/invites/$(c); }
+    function clubRef()      { return /databases/$(database)/documents/config/club; }
+    function permRef()      { return /databases/$(database)/documents/config/permissions; }
+
+    function signedIn() { return request.auth != null; }
+    function me()       { return get(memberRef(request.auth.uid)).data; }
+    function active()   { return signedIn() && exists(memberRef(request.auth.uid)) && me().status == 'active'; }
+    function admin()    { return active() && me().role == 'admin'; }
+    function owner(uid) { return get(clubRef()).data.ownerUid == uid; }
+
+    // Droit coché par l'admin pour le rôle du membre
+    function has(p) { return get(permRef()).data.roles[me().role].get(p, false) == true; }
+    function can(p) { return active() && (me().role == 'admin' || has(p)); }
+
+    // « Seulement ses équipes »
+    function anyTeam()    { return me().role == 'admin' || !has('ownTeamsOnly'); }
+    function myTeam(t)    { return anyTeam() || (t is string && t in me().teamIds); }
+    function myTeams(ids) { return anyTeam() || (ids is list && ids.hasAny(me().teamIds)); }
+
+    // Joueur qui coache aussi des équipes (« coachOf ») : il y a les droits des coachs, et nulle part ailleurs
+    function coached()     { return me().get('coachOf', []).toSet().intersection(me().teamIds.toSet()); }
+    function asCoach(p)    { return active() && me().role == 'player' && get(permRef()).data.roles.coach.get(p, false) == true; }
+    function canIn(p, t)   { return (can(p) && myTeam(t)) || (asCoach(p) && t is string && t in coached()); }
+    function canAmong(p, ids) { return (can(p) && myTeams(ids)) || (asCoach(p) && ids is list && ids.toSet().intersection(coached()).size() > 0); }
+    function canSome(p)    { return can(p) || (asCoach(p) && coached().size() > 0); }
+
+    function next()    { return request.resource.data; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function stamped() { return next().updatedAt == request.time && next().updatedBy == request.auth.uid; }
+
+    // ---------- Arrivée dans le club ----------
+    // Tout premier compte : il crée le club et en devient l'admin propriétaire.
+    function founding() {
+      return signedIn() && !exists(clubRef()) && getAfter(clubRef()).data.ownerUid == request.auth.uid;
+    }
+    // Compte invité : rôle et équipes sont imposés par le code, jamais choisis par la personne.
+    function invited() {
+      let code = next().invite;
+      let inv = get(inviteRef(code)).data;
+      return code is string
+        && inv.uses < inv.maxUses
+        && inv.expiresAt > request.time
+        && getAfter(inviteRef(code)).data.uses == inv.uses + 1
+        && next().role == inv.role
+        && next().teamIds == inv.teamIds
+        && next().get('coachOf', []) == inv.get('coachOf', [])
+        && (inv.personId == null ? !exists(personRef(next().personId)) : next().personId == inv.personId);
+    }
+    function arriving() {
+      return signedIn() && !exists(memberRef(request.auth.uid)) && existsAfter(memberRef(request.auth.uid));
+    }
+    function newMember() { return getAfter(memberRef(request.auth.uid)).data; }
+
+    // ---------- Club et réglages ----------
+    match /config/club {
+      allow get: if signedIn();
+      allow create: if founding() && newMember().role == 'admin';
+      allow update: if stamped() && (
+        (can('club') && !changed().hasAny(['ownerUid', 'createdAt']))
+        || (active() && resource.data.ownerUid == request.auth.uid
+            && changed().hasOnly(['ownerUid', 'updatedAt', 'updatedBy'])
+            && get(memberRef(next().ownerUid)).data.role == 'admin'));
+    }
+    match /config/permissions {
+      allow get: if active();
+      allow create: if founding() || admin();
+      allow update: if admin();
+    }
+    match /config/settings {
+      allow get: if active();
+      allow create: if founding() || can('club');
+      allow update: if can('club');
+    }
+
+    // ---------- Page visiteurs ----------
+    // Seule page lisible sans compte. Elle ne contient que ce que l'admin a choisi de montrer, jamais de stats :
+    // le site l'y recopie quand quelqu'un du staff change un match, un rendez-vous ou une équipe.
+    function showing() { return get(/databases/$(database)/documents/config/settings).data.get('visit', {}).get('on', false) == true; }
+    match /public/site {
+      allow get: if true;
+      allow create, update: if next().at == request.time && next().keys().hasOnly(['on', 'page', 'at'])
+        && (can('club') || (next().on == true && showing() && (canSome('matches') || canSome('calendar') || canSome('people') || canSome('teams'))));
+    }
+
+    // ---------- Mises à jour de l'app Android ----------
+    // Un admin y dépose sa version, en morceaux ; chacun l'installe depuis l'app. Android refuse une app signée par quelqu'un d'autre.
+    match /config/app {
+      allow get: if active();
+      allow create, update: if stamped() && admin();
+    }
+    match /apk/{part} {
+      allow get: if active();
+      allow create, update, delete: if admin();
+    }
+
+    // Page qui n'existe pas : si la base accepte de la lire, l'app sait que ces règles connaissent « coachOf »
+    match /config/coachOf {
+      allow get: if active();
+    }
+
+    // ---------- Membres ----------
+    match /members/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || admin());
+      allow list: if admin();
+      allow create: if signedIn() && request.auth.uid == uid && next().status == 'active'
+        && ((founding() && next().role == 'admin') || invited());
+      allow update: if
+        (admin() && next().role in ['admin', 'coach', 'player'] && next().status in ['active', 'blocked']
+          && !(owner(uid) && changed().hasAny(['role', 'status'])))
+        || (active() && request.auth.uid == uid && changed().hasOnly(['name', 'app']));
+      allow delete: if active() && !owner(uid) && (request.auth.uid == uid || me().role == 'admin');
+    }
+
+    match /invites/{code} {
+      allow get: if signedIn();
+      allow list: if can('invites');
+      allow create: if can('invites')
+        && code.size() == 8 && next().uses == 0
+        && next().maxUses is int && next().maxUses >= 1 && next().maxUses <= 50
+        && next().expiresAt is timestamp && next().teamIds is list
+        && next().role in ['admin', 'coach', 'player']
+        && (me().role == 'admin' || (next().role != 'admin' && myTeams(next().teamIds) && (anyTeam() || me().teamIds.hasAll(next().get('coachOf', [])))));
+      allow update: if arriving() && changed().hasOnly(['uses'])
+        && next().uses == resource.data.uses + 1 && newMember().invite == code;
+      allow delete: if can('invites') && (me().role == 'admin' || resource.data.role != 'admin');
+    }
+
+    // ---------- Équipes, joueurs et staff ----------
+    match /teams/{id} {
+      allow read: if active();
+      allow create: if stamped() && can('teams') && anyTeam();
+      allow update: if stamped() && canIn('teams', id);
+    }
+
+    match /people/{id} {
+      allow read: if active();
+      allow create: if stamped() && next().kind in ['player', 'staff'] && next().teamIds is list && (
+        admin()
+        || (canAmong('people', next().teamIds) && next().get('uid', null) == null)
+        || (arriving() && newMember().personId == id && next().uid == request.auth.uid && next().teamIds == newMember().teamIds));
+      allow update: if stamped() && (
+        admin()
+        || (canAmong('people', resource.data.teamIds) && !changed().hasAny(['uid']))
+        || (can('self') && me().personId == id && changed().hasOnly([
+              'name', 'photo', 'riotId', 'wrLink', 'discord', 'bio', 'rank', 'pool', 'lane2', 'profile', 'hide', 'updatedAt', 'updatedBy']))
+        || (arriving() && newMember().personId == id && next().uid == request.auth.uid
+              && changed().hasOnly(['uid', 'updatedAt', 'updatedBy']))
+        || (active() && me().personId == id && next().uid == null
+              && changed().hasOnly(['uid', 'updatedAt', 'updatedBy'])));
+    }
+
+    // ---------- Matchs, compositions, stats classées, adversaires ----------
+    match /matches/{id} {
+      allow read: if active();
+      allow create: if stamped() && canIn('matches', next().teamId);
+      allow update: if stamped() && canIn('matches', resource.data.teamId) && canIn('matches', next().teamId);
+    }
+    match /drafts/{id} {
+      allow read: if active();
+      allow create: if stamped() && canIn('drafts', next().teamId);
+      allow update: if stamped() && canIn('drafts', resource.data.teamId) && canIn('drafts', next().teamId);
+    }
+    match /solo/{personId} {
+      allow read: if active();
+      allow create, update: if stamped() && (canSome('matches') || (can('self') && me().personId == personId));
+    }
+    // Fiches des joueurs adverses
+    match /rivals/{key} {
+      allow read: if active();
+      allow create, update: if stamped() && canSome('matches');
+    }
+    // Portraits de champions montrés à l'app quand elle ne les a pas reconnus sur une capture
+    match /faces/{champ} {
+      allow read: if active();
+      allow create, update: if stamped() && canSome('matches') && (next().get('deleted', false) == true || (next().img is string && next().img.size() < 12000));
+    }
+
+    // ---------- Calendrier ----------
+    match /events/{id} {
+      allow read: if active();
+      allow create: if stamped() && canIn('calendar', next().teamId);
+      allow update: if stamped() && (
+        (canIn('calendar', resource.data.teamId) && canIn('calendar', next().teamId))
+        // Répondre présent / absent : uniquement pour soi
+        || (can('rsvp') && changed().hasOnly(['rsvp', 'updatedAt', 'updatedBy'])
+            && next().rsvp.diff(resource.data.get('rsvp', {})).affectedKeys().hasOnly([me().personId])));
+    }
+
+    // Soirs libres : chacun coche les siens ; qui gère le calendrier d'une équipe peut le faire pour ses joueurs
+    match /slots/{personId} {
+      allow read: if active();
+      allow create, update: if stamped() && next().keys().hasOnly(['days', 'updatedAt', 'updatedBy'])
+        && next().days is map && next().days.size() <= 60
+        && ((can('rsvp') && me().personId == personId) || canAmong('calendar', get(personRef(personId)).data.teamIds));
+    }
+
+    // ---------- Notes et objectifs ----------
+    // audience : ['staff'], ['all'], [id d'équipe] ou [id de la fiche du joueur]
+    match /notes/{id} {
+      allow read: if active() && (me().role == 'admin' || has('staffNotes')
+        || 'all' in resource.data.audience
+        || me().personId in resource.data.audience
+        || resource.data.createdBy == request.auth.uid
+        || resource.data.audience.hasAny(me().teamIds)
+        || (asCoach('staffNotes') && resource.data.teamId in coached()));
+      allow create: if stamped() && canIn('notes', next().teamId) && next().audience is list && next().audience.size() >= 1;
+      allow update: if stamped() && (
+        (canIn('notes', resource.data.teamId) && next().audience == resource.data.audience && next().teamId == resource.data.teamId)
+        // Le joueur concerné signale qu'il a lu
+        || (active() && resource.data.personId == me().personId && changed().hasOnly(['seenAt', 'updatedAt', 'updatedBy'])));
+    }
+
+    // ---------- Annonces ----------
+    match /news/{id} {
+      allow read: if active();
+      allow create, update: if stamped() && canIn('news', next().teamId)
+        && (resource == null || canIn('news', resource.data.teamId));
+    }
+
+    // ---------- Discussion ----------
+    // Un salon par équipe, et « club » pour tout le monde. Un salon d'équipe se lit entre membres de l'équipe et admins ;
+    // un coach lit aussi les autres si l'admin a décoché « Seulement ses équipes » pour les coachs. Un joueur, jamais.
+    function inRoom(room) { return room == 'club' || room in me().teamIds || (me().role != 'player' && anyTeam()); }
+    function writes() { return active() && (me().role == 'admin' || get(permRef()).data.roles[me().role].get('chat', true) == true); }
+    match /chat/{room}/msgs/{id} {
+      allow read: if active() && inRoom(room);
+      allow create: if writes() && inRoom(room) && stamped()
+        && next().createdAt == request.time && next().createdBy == request.auth.uid && next().person == me().personId
+        && next().keys().hasOnly(['text', 'name', 'person', 'reply', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+        && next().text is string && next().text.size() > 0 && next().text.size() <= 2000
+        && next().name is string && next().name.size() <= 60
+        && (next().get('reply', null) == null || (next().reply.name.size() <= 60 && next().reply.text.size() <= 200));
+      // Effacer un message : le sien, ou n'importe lequel pour un admin. Le texte part vraiment.
+      allow update: if stamped() && active() && inRoom(room) && (resource.data.createdBy == request.auth.uid || me().role == 'admin')
+        && next().deleted == true && next().text == ''
+        && changed().hasOnly(['deleted', 'text', 'reply', 'updatedAt', 'updatedBy']);
+    }
+
+    // ---------- Vocal ----------
+    // Les voix ne passent jamais par ici : elles vont directement d'un appareil à l'autre.
+    function talks() { return active() && (me().role == 'admin' || get(permRef()).data.roles[me().role].get('voice', true) == true); }
+
+    // Qui est dans quel salon ('club' ou une équipe) : une place par personne
+    match /voice/{uid} {
+      allow read: if active();
+      allow create, update: if request.auth.uid == uid && talks() && next().at == request.time
+        && next().keys().hasOnly(['room', 'sid', 'name', 'person', 'at'])
+        && next().sid is string && next().sid.size() == 8
+        && next().name is string && next().name.size() <= 60
+        && next().person is string && next().person.size() <= 60
+        && (next().room == 'club' || (next().room is string && myTeam(next().room)));
+      allow delete: if active() && (request.auth.uid == uid || me().role == 'admin');
+    }
+    // Rendez-vous entre deux téléphones : seules ces deux personnes le voient
+    match /calls/{id} {
+      allow read: if active() && request.auth.uid in resource.data.who;
+      allow create, update: if talks() && next().at == request.time
+        && next().who.size() == 2 && request.auth.uid in next().who && id == next().who[0] + '_' + next().who[1];
+      allow delete: if active() && request.auth.uid in resource.data.who;
+    }
+  }
+}

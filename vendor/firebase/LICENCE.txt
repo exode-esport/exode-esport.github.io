@@ -1,0 +1,4 @@
+Firebase JavaScript SDK 13.5.1
+Source : https://www.gstatic.com/firebasejs/13.5.1/
+Licence : Apache 2.0 (Google LLC)
+Seule modification : les imports pointent vers les fichiers locaux.
