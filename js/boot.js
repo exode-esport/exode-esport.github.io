@@ -9,5 +9,23 @@ const inside = () => !forced && (/^#\//.test(location.hash) || installed || pref
 let here = inside();
 addEventListener('hashchange', () => { if (inside() !== here || /^#\/invitation\//.test(location.hash)) location.reload(); });
 
-if (!here && !(await (await import('./visit.js')).visit(forced))) here = true;
-if (here) await import('./main.js');
+async function start() {
+  if (!here && !(await (await import('./visit.js')).visit(forced))) here = true;
+  if (here) await import('./main.js');
+}
+
+// Un fichier n'est pas arrivé, le réseau a coupé au mauvais moment : on recharge une fois tout seul, puis on laisse un bouton
+start().catch((e) => {
+  console.error(e);
+  if (performance.getEntriesByType('navigation')[0]?.type !== 'reload') { setTimeout(() => location.reload(), 1200); return; }
+  const box = document.createElement('div');
+  box.className = 'boot';
+  const text = document.createElement('p');
+  text.textContent = 'EXODE n’a pas pu se charger. Vérifie ta connexion.';
+  const again = document.createElement('button');
+  again.className = 'btn btn-red';
+  again.textContent = 'Réessayer';
+  again.onclick = () => location.reload();
+  box.append(text, again);
+  document.querySelector('#app').replaceChildren(box);
+});

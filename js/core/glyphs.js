@@ -1,4 +1,5 @@
-// Comparer un signe découpé dans une image avec son dessin dans la police du téléphone, la même que celle du jeu pour l'Asie.
+// Comparer un signe découpé dans une image avec son dessin : fait à l'avance pour les signes de décoration, ou dans une police de l'appareil.
+import { DRAWN } from './decor.js';
 
 export const ASIA = /[\u3005-\u3007\u3021-\u3029\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff66-\uff9f]/;
 
@@ -22,33 +23,38 @@ export function shape(v, w, h, em) {
     }
     out[j * N + i] = s / 4;
   }
-  // Un peu de flou : l'épaisseur du trait n'est pas la même dans le jeu et dans la police du téléphone
+  // Un peu de flou : l'épaisseur du trait n'est pas la même dans le jeu et dans la police
   const soft = new Float32Array(N * N);
-  let m = 0;
   for (let y = 0; y < N; y += 1) for (let x = 0; x < N; x += 1) {
     let s = 0; let n = 0;
     for (let b = Math.max(0, y - 1); b <= Math.min(N - 1, y + 1); b += 1) for (let a = Math.max(0, x - 1); a <= Math.min(N - 1, x + 1); a += 1) { s += out[b * N + a]; n += 1; }
     soft[y * N + x] = s / n;
-    m += s / n / (N * N);
   }
-  let size = 0;
-  for (let k = 0; k < soft.length; k += 1) { soft[k] -= m; size += soft[k] ** 2; }
-  size = Math.sqrt(size) || 1;
-  for (let k = 0; k < soft.length; k += 1) soft[k] /= size;
-  return { ratio: Math.log((x1 - x0 + 1) / (y1 - y0 + 1)), big: Math.log(big / em), v: soft, wide: (x1 - x0 + 1) / em, off: ((x0 + x1 + 1) / 2 - w / 2) / em };
+  return form(soft, (x1 - x0 + 1) / em, (y1 - y0 + 1) / em, ((x0 + x1 + 1) / 2 - w / 2) / em);
+}
+
+// Un dessin prêt à être comparé : mis au même niveau que les autres, avec sa largeur, sa hauteur et son écart au milieu de sa case
+function form(v, wide, high, off) {
+  const m = v.reduce((t, x) => t + x, 0) / v.length;
+  const size = Math.sqrt(v.reduce((t, x) => t + (x - m) ** 2, 0)) || 1;
+  return { ratio: Math.log(wide / high), big: Math.log(Math.max(wide, high)), v: v.map((x) => (x - m) / size), wide, off };
 }
 
 // Ressemblance de deux signes, 1 au mieux : la forme, puis les proportions et la taille (ッ n'est qu'un petit ツ)
 function alike(a, b) {
   let s = 0;
   for (let i = 0; i < a.v.length; i += 1) s += a.v[i] * b.v[i];
-  return s - 0.25 * Math.min(1, Math.abs(a.ratio - b.ratio)) - 0.35 * Math.max(0, Math.abs(a.big - b.big) - 0.12);
+  return s - 0.25 * Math.min(1, Math.abs(a.ratio - b.ratio)) - 0.6 * Math.max(0, Math.abs(a.big - b.big) - 0.08);
 }
 
-// Dessins des signes, faits une fois pour toutes. Les lettres du jeu ont un peu des deux polices latines du téléphone.
-const FONTS = { asia: "500 30px 'Noto Sans CJK JP', 'Noto Sans CJK SC', 'Yu Gothic', 'Microsoft YaHei', sans-serif", serif: '700 30px serif', sans: '600 30px sans-serif' };
-const drawn = { asia: new Map(), serif: new Map(), sans: new Map() };
-export function drawings(list, font) {
+// Dessins des signes, faits une fois pour toutes. Les lettres du jeu ont un peu des deux polices latines de l'appareil.
+const FONTS = { asia: "500 30px 'Noto Sans CJK JP', 'Noto Sans CJK SC', 'Hiragino Sans', 'PingFang SC', 'Yu Gothic', 'Microsoft YaHei', sans-serif", serif: '700 30px serif', sans: '600 30px sans-serif' };
+const drawn = {
+  asia: new Map(Object.entries(DRAWN).map(([t, [w, h, off, code]]) => [t, form(Float32Array.from(code, (c) => parseInt(c, 16)), w / 30, h / 30, off / 30)])),
+  serif: new Map(),
+  sans: new Map(),
+};
+function drawings(list, font) {
   const known = drawn[font];
   const todo = [...new Set(list)].filter((t) => !known.has(t));
   const C = 44;
@@ -110,28 +116,9 @@ export function likeWord(ink, from, to, word) {
   return one && two ? one.reduce((t, v, i) => t + v * two[i], 0) : 0;
 }
 
-// Tous les signes courants d'une écriture, pris dans les anciens codages de ces pays : rien à stocker
-const tables = {};
-export function table(kind) {
-  if (!tables[kind]) {
-    const all = new Set();
-    const add = (code, from, to, rows = [[0xa1, 0xfe]]) => {
-      const d = new TextDecoder(code);
-      for (let a = from; a <= to; a += 1) for (const [x, y] of rows) for (let b = x; b <= y; b += 1) { const t = d.decode(new Uint8Array([a, b])); if (ASIA.test(t) && [...t].length === 1) all.add(t); }
-    };
-    if (kind === 'hangul') add('euc-kr', 0xb0, 0xc8);
-    else { add('euc-jp', 0xa4, 0xa5); add('gbk', 0xb0, 0xd7); add('euc-jp', 0xb0, 0xcf); add('big5', 0xa4, 0xc6, [[0x40, 0x7e], [0xa1, 0xfe]]); }
-    tables[kind] = [...all];
-  }
-  return tables[kind];
-}
-
-// Une lettre et toutes celles qui n'en diffèrent que par un accent ou un trait
-const ABOVE = ['\u0300', '\u0301', '\u0302', '\u0303', '\u0304', '\u0306', '\u0307', '\u0308', '\u030a', '\u030b', '\u030c'];
-const BELOW = ['\u0326', '\u0327', '\u0328'];
-const CROSSED = { o: 'ø', O: 'Ø', l: 'ł', L: 'Ł', d: 'đ', D: 'Đ' };
-const plainOf = Object.fromEntries(Object.entries(CROSSED).map(([a, b]) => [b, a]));
-export const plain = (t) => plainOf[t] || t.normalize('NFD')[0];
-export const marked = (t, { above, below }) => [...(above ? ABOVE : []), ...(below ? BELOW : [])].map((m) => (plain(t) + m).normalize('NFC')).filter((x) => [...x].length === 1);
-export const crossed = (t) => CROSSED[plain(t)];
-export const bare = (t) => [...t.normalize('NFD').replace(/\p{M}/gu, '')].map((c) => plainOf[c] || c).join('').toLowerCase();
+// Lettres accentuées des langues d'Europe
+const USUAL = 'ÀÁÂÃÄÅĀĂĄÇĆČĎÈÉÊËĒĖĘĚĞĢÌÍÎÏĪĮİĶĹĻĽŃŅŇÑÒÓÔÕÖŌŐŔŘŚŞŠȘŤȚÙÚÛÜŪŮŰŲẀẂẄŴÝŶŸŹŻŽ';
+const ACCENTS = ['\u0300', '\u0301', '\u0302', '\u0303', '\u0304', '\u0306', '\u0307', '\u0308', '\u030a', '\u030b', '\u030c'];
+const TAILS = ['\u0326', '\u0327', '\u0328'];
+export const plain = (t) => t.normalize('NFD')[0];
+export const marked = (t, { above, below }) => [...(above ? ACCENTS : []), ...(below ? TAILS : [])].map((m) => (plain(t) + m).normalize('NFC')).filter((x) => [...x].length === 1 && USUAL.includes(x.toUpperCase()));

@@ -2,7 +2,7 @@
 import { h, mount } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { state, can } from '../core/store.js';
-import { saveClub, onlineConfig } from '../core/backend.js';
+import { saveClub } from '../core/backend.js';
 import { videosOf } from '../core/videos.js';
 import { visit } from '../core/showcase.js';
 import * as yt from '../core/youtube.js';
@@ -276,9 +276,9 @@ function ready() {
 }
 
 function setup() {
-  const at = (page) => `https://console.cloud.google.com/${page}?project=${onlineConfig().projectId}`;
-  const open = (page) => btn('Ouvrir la page', { small: true, icon: 'external', onclick: () => web.openUrl(at(page)) });
+  const open = (page) => btn('Ouvrir la page', { small: true, icon: 'external', onclick: () => web.openUrl(`https://console.cloud.google.com/${page}`) });
   const step = (what, ...kids) => h('li', h('div.stack', h('div', what), kids.length > 0 && h('div.btns', kids)));
+  const copy = (label, text) => btn(label, { small: true, icon: 'copy', onclick: () => copyText(text, 'Copié') });
   const typed = ui('youtube', { id: '' });
   const save = () => {
     const id = yt.findClient(typed.id);
@@ -288,12 +288,13 @@ function setup() {
     toast('Enregistré. Touche « Essayer » pour vérifier.', { kind: 'good', ms: 6000 });
   };
   return [
-    h('p.lead', 'Après ça, on choisit une vidéo dans ses fichiers et elle part toute seule sur YouTube. C’est gratuit, à faire une seule fois, et plus facile sur un ordinateur.'),
+    h('p.lead', 'Après ça, on choisit une vidéo dans ses fichiers et elle part toute seule sur YouTube. C’est gratuit, à faire une seule fois, et plus facile sur un ordinateur. Garde le même compte Google du début à la fin.'),
     h('div.card', h('ol.steps',
-      step('Ouvre cette page avec le compte Google qui a créé la base de l’équipe, puis touche « Activer ».', open('apis/library/youtube.googleapis.com')),
-      step('Présente le site à Google : touche « Commencer », écris EXODE comme nom d’application, choisis ton adresse email, puis « Externe ». Remets ton adresse, accepte les règles et touche « Créer ».', open('auth/branding')),
-      step('Touche « Publier l’application », puis confirme. Sinon Google n’accepte que toi.', open('auth/audience')),
-      step('Touche « Créer un client » et choisis « Application Web ». Dans « Origines JavaScript autorisées », ajoute l’adresse du site, puis touche « Créer ».', open('auth/clients'), btn('Copier l’adresse du site', { small: true, icon: 'copy', onclick: () => copyText(location.origin, 'Adresse copiée') })),
+      step('Ouvre cette page avec le compte Google de l’équipe, puis touche « Activer ». Pas d’adresse Gmail ? Un compte Google se crée avec n’importe quelle adresse.', open('apis/library/youtube.googleapis.com')),
+      step('Présente le site à Google : touche « Premiers pas », écris EXODE comme nom d’application, choisis ton adresse email, puis « Externe ». Remets ton adresse, accepte les règles et touche « Créer ».', open('auth/overview')),
+      step('Dans « Branding », ajoute le domaine tout en bas, dans « Domaines autorisés ». Colle ensuite la page d’accueil et les règles de confidentialité, puis touche « Enregistrer ». Sans ces adresses, Google refuse de publier.', open('auth/branding'), copy('Copier le domaine', location.hostname), copy('Copier la page d’accueil', new URL('./', location.href).href), copy('Copier les règles', new URL('confidentialite.html', location.href).href)),
+      step('Dans « Audience », touche « Publier l’application », puis confirme. Le bouton reste gris ? Touche « Ajouter des utilisateurs » et mets l’adresse du compte : ça marche aussi, mais Google redemande l’accord tous les 7 jours.', open('auth/audience')),
+      step('Dans « Clients », touche « Créer un client » et choisis « Application Web ». Dans « Origines JavaScript autorisées », ajoute l’adresse du site, sans barre à la fin, puis touche « Créer ».', open('auth/clients'), copy('Copier l’adresse du site', location.origin)),
       h('li', h('div.stack', field('Colle ici l’« ID client » que Google affiche', input({ value: typed.id, placeholder: '….apps.googleusercontent.com', autocapitalize: 'off', spellcheck: 'false', oninput: (e) => { typed.id = e.target.value; } }), { hint: 'Jamais le code secret : le site n’en a pas besoin.' }), h('div', btn('Enregistrer', { kind: 'red', onclick: save })))))),
   ];
 }

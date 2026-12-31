@@ -117,7 +117,7 @@ export function Settings() {
       section('À propos', null, h('div.card.stack',
         h('p', `EXODE ${APP_VERSION}`),
         h('p.muted', `Champions et images : Riot Games (Data Dragon ${DD_VERSION}).`),
-        h('p.muted', 'Vocal : WebRTC, logiciel libre.'),
+        h('p.muted', 'Lecture des captures : ONNX Runtime et PaddleOCR, logiciels libres (', h('a.link', { href: 'vendor/lecteur/LICENCES.txt', target: '_blank', rel: 'noopener' }, 'licences'), ').'),
         h('p', h('a.link', { href: 'confidentialite.html', target: '_blank', rel: 'noopener' }, 'Confidentialité')),
         android && !installed && h('p.muted', 'L’ancienne app Android (1.4.1) marche toujours, avec les mêmes comptes : ', h('button.link', { onclick: () => web.openUrl(`${web.home()}EXODE.apk`) }, 'la télécharger'), '.'),
         h('p.muted', 'EXODE n’est pas approuvée par Riot Games et ne reflète pas les opinions de Riot Games ni de toute personne impliquée dans la production ou la gestion des propriétés de Riot Games. Riot Games et toutes les propriétés associées sont des marques commerciales ou déposées de Riot Games, Inc.'))),

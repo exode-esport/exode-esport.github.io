@@ -1,6 +1,6 @@
 // Ce que le tableau de fin de partie montre sans l'écrire : médailles (S, A, MVP ou SVP), camp, voies, qui a pris la capture, et les symboles
 // du premier sang et de la première tour.
-import { sample, nameLeft } from './portraits.js';
+import { sample } from './portraits.js';
 
 // Modèle : clarté de 0 à 9 sur une petite grille carrée ; « half » est son demi-côté, en rayons de portrait
 function model(half, digits) {
@@ -93,7 +93,7 @@ function symbols(img, sides, grid) {
   for (const [k, m] of Object.entries(SIGNS)) {
     const all = sides.flatMap((rows, i) => {
       const { pitch, cols } = grid[i];
-      const from = nameLeft(rows, grid[i]);
+      const from = grid[i].left;
       if (from === null) return [];
       const n = Math.floor((cols[0] - 0.5 * pitch - from) / (0.2095 * pitch));
       return rows.flatMap((r) => Array.from({ length: n }, (_, j) => ({ r, i, x: from + (0.062 + 0.2095 * j) * pitch, y: r.y + 0.37 * pitch })).filter((at) => contrast(img, at.x - 0.08 * pitch, at.x + 0.08 * pitch, at.y - 0.08 * pitch, at.y + 0.08 * pitch) > 6)

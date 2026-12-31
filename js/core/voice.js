@@ -106,7 +106,9 @@ async function repair() {
 async function look() {
   const all = await navigator.mediaDevices.enumerateDevices().catch(() => []);
   const kind = (k) => all.filter((d) => d.kind === k && d.deviceId && d.label).map((d) => ({ id: d.deviceId, label: d.label }));
-  devices = { mics: kind('audioinput'), outs: 'setSinkId' in HTMLMediaElement.prototype ? kind('audiooutput') : [], micId: track()?.getSettings().deviceId || '', outId: mine().out || 'default' };
+  const mics = kind('audioinput');
+  const inUse = track()?.getSettings().deviceId;
+  devices = { mics, outs: 'setSinkId' in HTMLMediaElement.prototype ? kind('audiooutput') : [], micId: mics.some((d) => d.id === inUse) ? inUse : mics[0]?.id || '', outId: mine().out || 'default' };
   soon();
 }
 

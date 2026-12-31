@@ -53,38 +53,37 @@ function numbers(words, rows, pitch, from, to, gold) {
 }
 
 // Un côté de l'écran, ligne par ligne
-function side(words, rows, pitch, from, to, gold, { cols, pts }, start) {
+function side(words, rows, pitch, from, to, gold, { cols, pts }) {
   const line = (w) => rows.findIndex((y) => Math.abs(w.cy - y) < 0.2 * pitch);
   const inside = words.filter((w) => w.cx > from && w.cx < to);
   if (!cols) return null;
   const first = cols[0].at;
-  // Le niveau, sous le portrait, donne la place du portrait
+  // Les pseudos sont alignés, à la même distance des kills sur tous les écrans. Ce qui est lu à leur gauche (icône d'une voie) n'en fait pas partie.
+  const step = (cols[2].at - first) / 2;
+  const left = groups(inside.filter((w) => line(w) >= 0), 'x', 0.1 * pitch).filter((g) => new Set(g.items.map(line)).size >= 3 && Math.abs((first - g.at) / step - 4.8) < 0.45)
+    .sort((a, b) => b.items.length - a.items.length)[0]?.at ?? first - (from ? 4.78 : 4.65) * step;
+  // Sur les anciens écrans, le niveau, sous le portrait, donne la place du portrait. Un chiffre tout seul est une icône mal lue.
   const levels = groups(inside.filter((w) => w.cx < first - 0.8 * pitch && rows.some((y) => w.cy - y > 0.2 * pitch && w.cy - y < 0.6 * pitch) && small(w.t) !== null && small(w.t) <= 20), 'cx', 0.16 * pitch)
-    .sort((a, b) => b.items.length - a.items.length)[0];
+    .filter((g) => g.at < left - 0.2 * pitch && new Set(g.items.map((w) => rows.filter((y) => y < w.cy).length)).size >= Math.min(3, rows.length - 1)).sort((a, b) => b.items.length - a.items.length)[0];
   const lx = levels?.at ?? null;
   const low = levels ? median(levels.items.map((w) => { const y = rows.filter((v) => v < w.cy).pop(); return w.cy - y; })) : 0;
-  const near = inside.filter((w) => line(w) >= 0 && w.cx < first - 0.2 * pitch && (lx === null ? w.cx > start + 0.2 * pitch : w.x > lx + 0.2 * pitch)
-    && !(w.t.length <= 2 && w.cx > first - 0.55 * pitch)); // sorts d'invocateur pris pour des lettres
-  const starts = rows.map((y, i) => Math.min(...near.filter((w) => line(w) === i).map((w) => w.x))).filter(Number.isFinite);
-  // Les pseudos sont alignés : ce qui est lu à leur gauche (icône d'une voie) n'en fait pas partie
-  const aligned = groups(near, 'x', 0.1 * pitch).filter((g) => new Set(g.items.map(line)).size >= 3).pop();
-  const left = aligned?.at ?? (starts.length ? median(starts) : null);
-  const radius = lx !== null && left !== null ? (left - lx) / 1.2 : null;
+  const near = inside.filter((w) => line(w) >= 0 && w.cx < first - 0.2 * pitch && w.x > left - 0.2 * pitch && !(w.t.length <= 2 && w.cx > first - 0.55 * pitch)); // sorts d'invocateur pris pour des lettres
+  const radius = lx !== null ? (left - lx) / 1.2 : null;
   // Sous l'or d'une ligne ordinaire, les points sont au milieu ; sous le badge MVP ou SVP, ils descendent
   const low2 = pts ? median(pts.items.map((w) => w.cy - rows.filter((y) => y < w.cy).pop())) : 0;
 
   const out = rows.map((y, i) => {
     const pick = (g) => g?.items.filter((w) => line(w) === i).sort((p, q) => Math.abs(p.cx - g.at) - Math.abs(q.cx - g.at))[0];
     const [k, d, a] = cols.map((g) => { const w = pick(g); return w ? small(w.t) : null; });
-    let name = near.filter((w) => line(w) === i && w.x > left - 0.2 * pitch).sort((p, q) => p.x - q.x);
+    let name = near.filter((w) => line(w) === i).sort((p, q) => p.x - q.x);
     if (name.length > 1 && name[0].t.length === 1 && name[1].x - name[0].x > 0.2 * pitch) name = name.slice(1); // blason du club devant le pseudo
     const g = pick(gold);
     const label = join(name);
     const points = pts?.items.find((w) => w.cy > y && w.cy - y < 0.6 * pitch);
-    const letter = !pts && inside.find((w) => /^[SA]$/.test(w.t) && left !== null && Math.abs(w.x - left) < 0.25 * pitch && w.cy - y > 0.2 * pitch && w.cy - y < 0.5 * pitch);
+    const letter = !pts && inside.find((w) => /^[SA]$/.test(w.t) && Math.abs(w.x - left) < 0.25 * pitch && w.cy - y > 0.2 * pitch && w.cy - y < 0.5 * pitch);
     const mark = words.find((w) => /^[MS]VP$/i.test(w.t) && Math.abs(w.cy - y) < 0.4 * pitch && w.cx > (gold ? gold.at + 0.35 * pitch : first) && w.cx < (gold ? gold.at + 1.4 * pitch : to));
     return {
-      y, name: label.replace(DOTS, ''), short: DOTS.test(label), bits: name, k, d, a, gold: g ? num(g.t) : null, pts: points ? num(points.t) : null, py: points ? points.cy : null, grade: letter?.t || null, mvp: mark ? mark.t.toUpperCase() : null,
+      y, name: label.replace(DOTS, ''), short: DOTS.test(label), k, d, a, gold: g ? num(g.t) : null, pts: points ? num(points.t) : null, py: points ? points.cy : null, grade: letter?.t || null, mvp: mark ? mark.t.toUpperCase() : null,
       best: points ? points.cy - y > low2 + 0.15 * pitch : undefined,
       face: radius ? { x: lx, y: y + low - 0.79 * radius, r: radius } : null,
       medal: radius && gold ? { x: gold.at + (g ? g.w / 2 : 0.27 * pitch) + radius, y: y + low - 0.75 * radius } : null,
@@ -109,9 +108,7 @@ function score(words, res) {
     if (f.cols || !o.cols || !zones[i][2] || !zones[1 - i][2]) return;
     f.cols = o.cols.map((g) => { const at = zones[i][2].at + g.at - zones[1 - i][2].at; return { at, items: words.filter((w) => small(w.t) !== null && Math.abs(w.cx - at) < 0.12 * pitch) }; });
   });
-  // Les pseudos de droite commencent après les points de la colonne de gauche
-  const starts = [-Infinity, found[0].pts ? found[0].pts.at + 0.2 * pitch : end - 0.2 * pitch];
-  const both = zones.map((z, i) => side(words, rows, pitch, ...z, found[i], starts[i])).filter(Boolean);
+  const both = zones.map((z, i) => side(words, rows, pitch, ...z, found[i])).filter(Boolean);
   const kept = (r) => r.k !== null || r.d !== null || r.gold !== null;
   res.sides = both.map((s) => s.rows.filter(kept));
   res.grid = both.map((s) => s.grid);

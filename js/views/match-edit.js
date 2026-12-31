@@ -240,6 +240,15 @@ export function MatchEdit({ id }) {
             draw();
           },
           changed: () => { keep(); draw(); },
+          // La capture était celle d'une partie déjà remplie : la case vide ajoutée pour elle ne sert plus
+          unused: (g) => {
+            const at = d.games.indexOf(g);
+            if (at < 1 || filled(g)) return;
+            d.games.splice(at, 1);
+            cur = at - 1;
+            keep();
+            draw();
+          },
         }),
         h('div.fields',
           d.watch ? field('Équipe gagnante', segment([{ id: true, label: named(0) }, { id: false, label: named(1) }], g.win, change((v) => { g.win = g.win === v ? null : v; draw(); }), 'Équipe gagnante'))

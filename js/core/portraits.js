@@ -50,12 +50,6 @@ export function locate({ data, width, height }, rows, left, pitch) {
   return best;
 }
 
-// Bord gauche des pseudos : toujours à la même distance du portrait, même quand on n'a pas su lire leur premier signe
-export function nameLeft(rows, { left, pitch }) {
-  const face = rows.find((r) => r.face)?.face;
-  return face && (left === null || Math.abs(left - face.x - 0.49 * pitch) > 0.06 * pitch) && !(left - face.x > pitch) ? face.x + 0.49 * pitch : left;
-}
-
 // Points encore dans l'icône quand on la voit à travers un cadre [demi-côté, centre x, centre y, inclinaison]
 const visible = (g, [s, x, y, t = 0]) => {
   const c = s * Math.cos(t);

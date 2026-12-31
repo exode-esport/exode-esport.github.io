@@ -2,10 +2,9 @@
 // sont lues dans le navigateur et ne sont envoyées nulle part.
 import { h } from '../core/dom.js';
 import { icon } from '../core/icons.js';
-import { state, get, list, players, person, matches, watched, can, teamsFor } from '../core/store.js';
+import { state, subscribe, get, list, players, person, matches, watched, can, teamsFor } from '../core/store.js';
 import { save, remove } from '../core/backend.js';
 import * as reader from '../core/reader.js';
-import * as web from '../core/web.js';
 import { parseCapture, matchPlayers, clubSide, settle, likeness } from '../core/ocr-parse.js';
 import { pageOf, pairUp, fill } from '../core/ocr-pages.js';
 import { recheck, recheckPage } from '../core/digits.js';
@@ -17,14 +16,15 @@ import { champName } from '../core/champions.js';
 import { LANES, PLAYER_STATS, TEAM_FLAGS } from '../core/constants.js';
 import * as f from '../core/format.js';
 import { btn, sheet, menu, segment, field, select, numInput, input, tag, toast, copyText, chooseImages, champIcon, pickChampion } from '../ui/kit.js';
-import { phone } from '../core/device.js';
+import { phone, android, installed } from '../core/device.js';
 import { go } from '../app.js';
 import { favourites } from './common.js';
 import { suggestFor } from './rivals.js';
 import { giveName } from './past.js';
 import { newMatch, draftMatch, saveDraft } from './match-edit.js';
 
-let pending = []; // tableaux des scores reçus, à ouvrir dans le formulaire : [{ data, res }]
+let pending = []; // tableaux des scores reçus, à ouvrir dans le formulaire : [{ data, res, ready }] ; ready : déjà passé par analyse()
+let spot = null; // numéro de la partie que le premier complète, si elle est déjà enregistrée
 let loose = []; // pages de stats lues qui attendent leur tableau des scores : [{ data, res }]
 let form = null; // formulaire de match à l'écran : { el, read(images) }
 
@@ -33,7 +33,14 @@ const rivalsNow = () => rivalIndex(matches(), list('rivals'), watched());
 
 /* ---------- Lire les images ---------- */
 
-const reading = (i = 0, n = 1) => toast(n > 1 ? `Lecture des captures : ${i + 1} sur ${n}…` : 'Lecture de la capture…', { ms: 60000 });
+const reading = (i = 0, n = 1) => {
+  const t = toast(n > 1 ? `Lecture des captures : ${i + 1} sur ${n}…` : 'Lecture de la capture…', { ms: 180000 });
+  const say = t.querySelector('span');
+  const plain = say.textContent;
+  // La première fois, le lecteur se télécharge : on dit où il en est
+  reader.onLoad((got, all) => { say.textContent = got < all ? `Le lecteur se télécharge, une seule fois : ${Math.round(got / 1e6)} Mo sur ${Math.round(all / 1e6)}` : plain; });
+  return t;
+};
 
 // Images choisies, collées, déposées ou partagées : lues l'une après l'autre
 async function readAll(files) {
@@ -42,7 +49,11 @@ async function readAll(files) {
   let lost = 0;
   for (const [i, file] of files.entries()) {
     const t = reading(i, n);
-    try { out.push({ file, ...(await reader.readImage(file)) }); } catch (e) { console.warn('image non lue', e); lost += 1; }
+    try { out.push({ file, ...(await reader.readImage(file)) }); } catch (e) {
+      console.warn('image non lue', e);
+      if (/^réseau/.test(e.message)) { t.remove(); toast('Le lecteur n’a pas pu se télécharger. Vérifie ta connexion, puis recommence.', { kind: 'bad', ms: 6000 }); return out; }
+      lost += 1;
+    }
     t.remove();
   }
   if (lost) toast(n === 1 ? "L'image n'a pas pu être lue" : `${f.plural(lost, 'image')} sur ${n} n’${lost > 1 ? 'ont' : 'a'} pas pu être lue${lost > 1 ? 's' : ''}`, { kind: 'bad' });
@@ -66,12 +77,27 @@ async function image(data, res) {
 // Le nombre tel qu'il est sur l'image, avec un peu de marge
 const around = (cut, [from, to], y, pitch, half = 0.13) => cut(from - 0.05 * pitch, y - half * pitch, to + 0.05 * pitch, y + half * pitch);
 
+// Un nombre lu de deux façons différentes : le lecteur le regarde de tout près, et s'il confirme, il n'y a plus rien à vérifier
+async function confirm(data, img, res) {
+  const todo = res.sides.flatMap((rows, i) => rows.flatMap((r) => (r.doubt || []).filter((k) => r.spot?.[k]).map((k) => ({ r, k, pitch: res.grid[i].pitch }))));
+  if (!todo.length) return;
+  const { texte } = await reader.readNames(data.file, todo.map(({ r, k, pitch }) => {
+    const [from, to] = r.spot[k];
+    return [(from - 0.1 * pitch) / img.width, ((k === 'pts' ? r.py : r.y) - 0.13 * pitch) / img.height, (to - from + 0.2 * pitch) / img.width, (0.26 * pitch) / img.height];
+  }), ['texte']);
+  todo.forEach(({ r, k }, i) => {
+    const signs = texte[i].filter(([s]) => !/[\s.,]/.test(s));
+    if (signs.every(([, , , sure]) => sure >= 0.7) && signs.map(([s]) => s).join('') === String(r[k])) r.doubt = r.doubt.filter((x) => x !== k);
+  });
+}
+
 // Page de stats : chaque nombre est relu sur l'image, et découpé pour être montré au-dessus de sa case
 async function readStats(data, res) {
   const { keys } = pageOf(res.page);
   try {
     const img = await image(data, res);
     recheckPage(img, res.sides, res.grid, keys);
+    await confirm(data, img, res);
     const cut = cutter(img);
     res.sides.forEach((rows, i) => {
       const { left, step, pitch } = res.grid[i];
@@ -108,9 +134,26 @@ export async function receiveImages(files) {
   if (form?.el.isConnected) form.read(files); else receive(await digest(await readAll(files)));
 }
 
+// Images partagées depuis la galerie d'Android : sw.js les a mises de côté
+async function takeShared() {
+  if (!(await caches.has('partage'))) return;
+  const box = await caches.open('partage');
+  const files = await Promise.all((await box.keys()).map(async (q) => {
+    const r = await box.match(q);
+    return new File([await r.blob()], decodeURIComponent(r.headers.get('X-Name')), { type: r.headers.get('Content-Type'), lastModified: Number(r.headers.get('X-Date')) });
+  }));
+  await caches.delete('partage');
+  if (files.length) receiveImages(files);
+}
+
 // Sur un ordinateur : Ctrl+V après une capture d'écran, ou l'image glissée sur la page
 export function watchImages() {
   if (!reader.ready) return;
+  const stop = subscribe(() => {
+    if (state.phase !== 'app') return;
+    stop();
+    if (self.caches) takeShared().catch((e) => console.warn('images partagées', e));
+  });
   const images = (d) => [...(d?.files || [])].filter((x) => x.type.startsWith('image/'));
   document.addEventListener('paste', (e) => {
     const files = images(e.clipboardData);
@@ -232,6 +275,7 @@ async function analyse({ data, res }, people) {
     const img = await image(data, res);
     recheck(img, res.sides, res.grid);
     settle(res);
+    await confirm(data, img, res);
     const cut = cutter(img);
     const modern = !res.sides.flat().some((r) => r.face); // écran récent : plus de niveau sous les portraits
     res.sides.forEach((rows, i) => {
@@ -269,11 +313,16 @@ async function analyse({ data, res }, people) {
 }
 
 // La même partie est-elle déjà enregistrée ? (deux personnes ont pu faire la capture)
-const sameGame = (g, rows) => rows.filter((r) => r.k !== null && [...(g.p || []), ...(g.e || [])].some((p) => p.k === r.k && p.d === r.d && p.a === r.a && (!p.gold || !r.gold || p.gold === r.gold))).length >= Math.max(4, rows.length - 1);
+const alike = (g, rows) => rows.filter((r) => r.k !== null && [...(g.p || []), ...(g.e || [])].some((p) => p.k === r.k && p.d === r.d && p.a === r.a && (!p.gold || !r.gold || p.gold === r.gold))).length;
+const sameGame = (g, rows) => alike(g, rows) >= Math.max(4, rows.length - 1);
+// Rend { text, game } si elle est dans ce match, ou { text, id, at } : le match où elle est, et son numéro.
 function already(rows, draft, target) {
-  if (draft.games.some((g) => g !== target && sameGame(g, rows))) return h('p', 'Cette partie est déjà dans ce match.');
+  const game = draft.games.find((g) => g !== target && sameGame(g, rows));
+  if (game) return { text: 'Cette partie est déjà dans ce match.', game };
   const m = everyMatch().find((x) => x.id !== draft.id && (x.games || []).some((g) => sameGame(g, rows)));
-  return m && h('p', m.watch ? `Cette partie est déjà enregistrée dans un match observé, ${f.day(m.at).toLowerCase()}.` : `Cette partie est déjà enregistrée : match contre ${m.opp?.name || 'un adversaire inconnu'}, ${f.day(m.at).toLowerCase()}.`);
+  if (!m) return null;
+  const text = m.watch ? `Cette partie est déjà enregistrée dans un match observé, ${f.day(m.at).toLowerCase()}.` : `Cette partie est déjà enregistrée : match contre ${m.opp?.name || 'un adversaire inconnu'}, ${f.day(m.at).toLowerCase()}.`;
+  return { text, id: can('matches', m.teamId || '') && m.id, at: m.games.findIndex((g) => sameGame(g, rows)) };
 }
 
 // Ce que l'équipe a dû corriger est retenu pour les prochaines captures
@@ -285,6 +334,19 @@ function learn(rows) {
   }
 }
 
+// Chaque ligne lue et celle de la partie déjà remplie : même KDA, départagées par l'or puis par le pseudo
+function sameLines(rows, saved) {
+  const rest = [...(saved || [])];
+  const out = new Map();
+  for (const fits of [(r, x) => x.gold && x.gold === r.gold, (r, x) => x.name && rivalKey(x.name) === rivalKey(r.name), () => true]) {
+    for (const r of rows) {
+      const at = out.has(r) || r.k === null ? -1 : rest.findIndex((x) => x.k === r.k && x.d === r.d && x.a === r.a && fits(r, x));
+      if (at >= 0) out.set(r, rest.splice(at, 1)[0]);
+    }
+  }
+  return out;
+}
+
 function learnName(pid, name) {
   const p = person(pid);
   if (p && can('people') && !knownNames(p).some((n) => likeness(n, name) >= 0.7)) giveName(pid, name);
@@ -293,24 +355,35 @@ function learnName(pid, name) {
 /* ---------- Dans le formulaire de match ---------- */
 
 // game : partie affichée. next : partie à remplir quand la capture arrive d'elle-même (la suivante si celle-ci est déjà remplie)
-export function captureButton({ getMatch, game, next, apply, changed, dated }) {
-  if (!reader.ready) return h('div.notice', icon('camera', 20), h('p', 'La lecture des captures arrive bientôt sur le site. En attendant, l’app Android la fait toujours, et le match apparaît aussi ici : ', h('button.link', { onclick: () => web.openUrl(`${web.home()}EXODE.apk`) }, 'télécharger l’app'), '.'));
+export function captureButton({ getMatch, game, next, apply, changed, dated, unused }) {
+  if (!reader.ready) return h('div.notice', icon('camera', 20), h('p', 'Ce navigateur est trop ancien pour lire les captures. Mets-le à jour, ou ouvre EXODE sur un autre appareil.'));
 
   // Une capture après l'autre : chacune va dans la partie suivante du match, ou dans un autre match si ce n'est pas le même
   const open = async (boards, target) => {
     const [board, ...rest] = boards;
-    const t = reading();
-    const club = players(getMatch().teamId || undefined);
-    const res = await analyse(board, club.length ? [...club, ...players().filter((p) => !club.includes(p))] : players()).finally(() => t.remove());
-    review(board.data, res, {
+    if (!board.ready) {
+      const t = reading();
+      const club = players(getMatch().teamId || undefined);
+      await analyse(board, club.length ? [...club, ...players().filter((p) => !club.includes(p))] : players()).finally(() => t.remove());
+      board.ready = true;
+    }
+    const { data, res } = board;
+    review(data, res, {
       getMatch, game: target, apply, dated,
-      after: () => {
+      after: (again) => {
         if (!rest.length) return;
-        const at = rest[0].data.at || Date.now();
-        if (continues(getMatch(), rest[0].res, at) && getMatch().games.length < 7) open(rest, next());
+        const { games } = getMatch();
+        const twin = again && games.find((g) => alike(g, rest[0].res.sides.flat()) > 3); // on complète un match : sa partie suivante aussi, même si l'image n'est pas encore lue de près
+        if (twin || (games.length < 7 && continues(getMatch(), rest[0].res, rest[0].data.at || Date.now()))) open(rest, twin || next());
         else place(rest);
       },
-      other: () => { pending = boards.map(({ data }) => ({ data, res: parseCapture(data) })); newMatch(planned(pending[0].res, board.data.at || Date.now())); },
+      other: () => { pending = boards; newMatch(planned(res, data.at || Date.now())); },
+      complete: (twice) => {
+        if (twice.game) { unused(target); open(boards, twice.game); return; }
+        pending = boards;
+        spot = twice.at;
+        go(`match/${twice.id}/modifier`);
+      },
     });
   };
   const sort = ({ boards, pages, none }, target) => {
@@ -325,8 +398,10 @@ export function captureButton({ getMatch, game, next, apply, changed, dated }) {
   };
   if (pending.length) {
     const boards = pending;
+    const target = getMatch().games[spot];
     pending = [];
-    setTimeout(() => open(boards, next()), 60);
+    spot = null;
+    setTimeout(() => open(boards, target || next()), 60);
   }
   const read = async (files) => {
     if (!files.length || b.disabled) return;
@@ -340,7 +415,8 @@ export function captureButton({ getMatch, game, next, apply, changed, dated }) {
   form = { el: b, read };
   return h('div.stack', { style: { gap: '9px' } }, b, h('p.muted', { style: { textAlign: 'center' } },
     'Choisis le tableau des scores. Si tu veux aussi les dégâts et les soins, ajoute en même temps la première page de l’onglet Stats.',
-    !phone && ' Tu peux aussi coller une capture avec Ctrl+V, ou la glisser ici.'));
+    !phone && ' Tu peux aussi coller une capture avec Ctrl+V, ou la glisser ici.',
+    android && installed && ' Depuis ta galerie, « Partager » puis EXODE marche aussi.'));
 }
 
 /* ---------- Vérifier ---------- */
@@ -348,9 +424,10 @@ export function captureButton({ getMatch, game, next, apply, changed, dated }) {
 const NUMS = [['k', 'Kills', 99], ['d', 'Morts', 99], ['a', 'Assists', 99], ['gold', 'Or', 99999]];
 const MORE = ['dmg', 'taken', 'heal', 'pts']; // facultatifs : jamais en rouge parce qu'ils manquent
 const FIRSTS = TEAM_FLAGS.filter((x) => x.sign); // reconnus à leur symbole, sous le pseudo d'un joueur
-const KEPT = ['k', 'd', 'a', 'champ', ...PLAYER_STATS.map((s) => s.k), ...FIRSTS.map((x) => x.k)];
+const STATS = ['champ', ...PLAYER_STATS.map((s) => s.k)];
+const KEPT = ['k', 'd', 'a', ...STATS, ...FIRSTS.map((x) => x.k)];
 
-function review(data, res, { getMatch, game, apply, dated, after, other }) {
+function review(data, res, { getMatch, game, apply, dated, after, other, complete }) {
   const team = players(getMatch().teamId || undefined);
   const everyone = [...team, ...players().filter((p) => !team.includes(p))];
   const rivals = rivalsNow();
@@ -360,12 +437,31 @@ function review(data, res, { getMatch, game, apply, dated, after, other }) {
   const extras = PLAYER_STATS.filter((s) => MORE.includes(s.k) && !(state.settings.off || []).includes(s.k));
   let { mine, dur } = res; // mine : notre équipe à gauche (0), à droite (1), ou absente (null)
   let left = res.win; // l'équipe de gauche a-t-elle gagné ?
+  // La partie est déjà remplie : le côté, les joueurs et les champions choisis alors sont repris
+  const saved = res.sides.map((rows) => sameLines(rows, game.p));
+  const side0 = getMatch().watch ? -1 : saved.findIndex((lines) => lines.size > 2);
+  if (side0 >= 0) mine = side0;
+  if (game.p?.length) {
+    for (const [i, rows] of res.sides.entries()) {
+      for (const [r, x] of i === (mine ?? 0) ? saved[i] : sameLines(rows, game.e)) {
+        for (const k of STATS) r[k] ??= x[k];
+        r.doubt = r.doubt?.filter((k) => r[k] !== x[k]); // lu de deux façons, mais déjà vérifié
+      }
+    }
+  }
+  if (typeof game.win === 'boolean') left ??= mine === 1 ? !game.win : game.win;
+  dur ||= game.dur;
   const first = { ...res.first }; // { fb, ft } : équipe de gauche (0) ou de droite (1)
   let start = (data.at || Date.now()) - (dur || 0) * 1000;
   let moved = false;
   let ids = {};
   const guess = () => {
     ids = mine === null ? {} : matchPlayers(res.sides[mine] || [], everyone);
+    for (const [r, { pid }] of saved[mine] || []) {
+      if (!pid || !person(pid)) continue;
+      for (const k of Object.keys(ids)) if (ids[k] === pid) delete ids[k];
+      ids[res.sides[mine].indexOf(r)] = pid;
+    }
   };
   guess();
   const ours = () => res.sides[mine ?? 0] || [];
@@ -407,7 +503,7 @@ function review(data, res, { getMatch, game, apply, dated, after, other }) {
     const hour = input({ type: 'time', value: f.toTimeInput(start), onchange: () => when() });
     const won = mine === 1 && left !== null ? !left : left;
     body.replaceChildren(h('div.stack-l',
-      twice ? h('div.notice', icon('warn', 20), twice) : rank > 1 && h('div.notice', icon('swords', 20), h('p', `Partie ${rank} du match${getMatch().opp?.name ? ` contre ${getMatch().opp.name}` : ''}.`)),
+      twice ? h('div.notice', icon('warn', 20), h('div.stack', h('p', twice.text), (twice.game || twice.id) && h('div', btn('La compléter', { small: true, icon: 'edit', onclick: () => { l.close(); complete(twice); } })))) : rank > 1 && h('div.notice', icon('swords', 20), h('p', `Partie ${rank} du match${getMatch().opp?.name ? ` contre ${getMatch().opp.name}` : ''}.`)),
       data.preview && h('img.shot', { src: data.preview, alt: 'Capture lue' }),
       h('p.lead', todo ? `${f.plural(all.length, 'joueur')} lu${all.length > 1 ? 's' : ''}. ${f.plural(todo, 'case')} à vérifier, entourée${todo > 1 ? 's' : ''} en rouge.` : `${f.plural(all.length, 'joueur')} lu${all.length > 1 ? 's' : ''}, rien ne manque. Compare avec l’image, puis valide.`),
       (res.checked || res.pages.length > 0) && h('p.muted', [res.checked && 'Les kills tombent juste avec le total des équipes.', res.pages.length > 0 && 'Dégâts et soins repris de l’onglet Stats.'].filter(Boolean).join(' ')),
@@ -454,7 +550,7 @@ function review(data, res, { getMatch, game, apply, dated, after, other }) {
     };
     const p = watch ? foes(ours(), game.p) : ours().map((r, i) => {
       const pid = ids[i] || null;
-      const before = kept(pid && (game.p || []).find((x) => x.pid === pid));
+      const before = kept(pid ? (game.p || []).find((x) => x.pid === pid) : saved[mine]?.get(r));
       return { ...before, pid, ...(pid ? {} : { name: r.name }), lane: res.lanes ? LANES[i].id : claim(before.lane || person(pid)?.lane), ...nums(r) };
     });
     const e = foes(theirs(), game.e);
@@ -467,7 +563,7 @@ function review(data, res, { getMatch, game, apply, dated, after, other }) {
     l.close();
     const missing = all.filter((r) => !r.champ).length;
     toast(missing ? `Partie remplie, sauf ${f.plural(missing, 'champion')}` : 'Partie remplie. Il reste à enregistrer.', { kind: 'good' });
-    after();
+    after(saved.some((lines) => lines.size > 2));
   }
 
   const l = sheet({ title: 'Capture lue', body, tall: true, modal: true, cls: 'big', foot: [btn('Annuler', { onclick: () => l.close() }), btn('Utiliser', { kind: 'red', onclick: use })] });
