@@ -13,7 +13,7 @@ import {
 } from '../ui/kit.js';
 import { go, ui, link } from '../app.js';
 import { matchTypes, safeUrl } from './common.js';
-import { freeFiles, linkAccount, rolesField, rulesHint, rolesText, roleName, asAccount, asFile, setRoles } from './person-edit.js';
+import { freeFiles, linkAccount, rolesField, rulesHint, rolesText, roleName, asAccount, asFile, setRoles, comesBack, accountActions } from './person-edit.js';
 
 export const denied = { title: 'Administration', body: empty('lock', 'Accès réservé', 'Seul un admin peut ouvrir cet écran.') };
 const chevron = () => icon('right', 18);
@@ -74,10 +74,11 @@ function inviteSheet() {
   const real = state.member?.role === 'admin';
   const mine = teams().filter((t) => can('people', t.id) || real);
   const d = { kind: 'player', plays: state.team && mine.some((t) => t.id === state.team) ? [state.team] : [], coaches: [], admin: false, personId: '', maxUses: 1, days: 7 };
-  const free = list('people', (p) => !p.uid).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  const former = (p) => p.status === 'inactive';
+  const free = list('people', (p) => !p.uid).sort((a, b) => former(a) - former(b) || a.name.localeCompare(b.name, 'fr'));
   const body = h('div');
   const draw = () => body.replaceChildren(h('div.fields',
-    free.length > 0 && field('Fiche déjà créée', select([{ id: '', label: 'Aucune : créer une nouvelle fiche' }, ...free.map((p) => ({ id: p.id, label: p.name }))], d.personId, (v) => {
+    free.length > 0 && field('Fiche déjà créée', select([{ id: '', label: 'Aucune : créer une nouvelle fiche' }, ...free.map((p) => ({ id: p.id, label: former(p) ? `${p.name} (inactif)` : p.name }))], d.personId, (v) => {
       d.personId = v;
       if (v) { Object.assign(d, rolesOf(person(v))); d.maxUses = 1; }
       draw();
@@ -94,6 +95,7 @@ function inviteSheet() {
       const inv = { ...asAccount(d, d.admin), roles, personId: d.personId, maxUses: d.maxUses, days: d.days };
       const file = person(d.personId);
       if (file && rolesText(rolesOf(file)) !== rolesText(d)) setRoles(file, d); // la fiche déjà créée prend ce qui vient d'être choisi
+      comesBack(file);
       const code = backend().createInvite(inv);
       l.close();
       showInvite(code, { ...inv, expiresAt: Date.now() + d.days * 864e5 });
@@ -127,20 +129,11 @@ function rolesSheet(m) {
 
 async function memberMenu(m) {
   const p = person(m.personId);
-  const me = m.id === state.user.uid;
-  const boss = m.id === state.club?.ownerUid;
-  const api = backend();
   menu(m.name, [
     p && { icon: 'user', label: 'Voir sa fiche', run: () => go(`fiche/${p.id}`) },
     { icon: 'team', label: 'Rôle et équipes', run: () => rolesSheet(m) },
     freeFiles().length > 0 && { icon: 'link', label: p ? 'Relier à une autre fiche' : 'Relier à une fiche', run: () => linkAccount(m) },
-    !boss && !me && { icon: m.status === 'blocked' ? 'check' : 'ban', label: m.status === 'blocked' ? 'Rétablir son accès' : 'Bloquer son accès', run: () => { api.saveMember(m.id, { status: m.status === 'blocked' ? 'active' : 'blocked' }); toast(m.status === 'blocked' ? 'Accès rétabli' : 'Accès bloqué'); } },
-    !boss && !me && { icon: 'trash', label: 'Retirer du club', danger: true, run: async () => {
-      if (!(await ask({ title: `Retirer ${m.name} ?`, text: 'Son compte perd tout accès. Sa fiche et ses stats restent dans le club.', ok: 'Retirer', danger: true }))) return;
-      if (p) save('people', { id: p.id, uid: null });
-      remove('members', m.id);
-      toast('Membre retiré');
-    } },
+    ...accountActions(m),
   ]);
 }
 
@@ -167,7 +160,7 @@ export function Members() {
       isAdmin() ? section(`Comptes (${members.length})`, null, h('div.rows', members.map((m) => row({
         lead: avatar(person(m.personId) || m, 42), title: m.name, onclick: () => memberMenu(m),
         sub: (person(m.personId) && rolesText(rolesOf(person(m.personId)))) || m.email,
-        end: [m.status === 'blocked' && tag('Bloqué', 'bad'), !m.coachOf?.length && tag(m.id === state.club?.ownerUid ? 'Propriétaire' : roleLabel(m.role), m.role === 'admin' ? 'red' : ''), chevron()],
+        end: [m.status === 'blocked' && tag('Accès coupé', 'bad'), !m.coachOf?.length && tag(m.id === state.club?.ownerUid ? 'Propriétaire' : roleLabel(m.role), m.role === 'admin' ? 'red' : ''), chevron()],
       })))) : h('p.muted', 'Seul un admin voit la liste des comptes.'),
     ],
   };

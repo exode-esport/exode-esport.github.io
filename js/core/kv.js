@@ -43,4 +43,7 @@ export const pref = {
       else localStorage.setItem(PFX + key, JSON.stringify(value));
     } catch { /* stockage plein ou refusé : le réglage ne sera pas mémorisé */ }
   },
+  drop(start) { // tous ceux dont le nom commence ainsi
+    try { for (const k of Object.keys(localStorage)) if (k.startsWith(PFX + start)) localStorage.removeItem(k); } catch { /* stockage refusé : il n'y a rien à effacer */ }
+  },
 };

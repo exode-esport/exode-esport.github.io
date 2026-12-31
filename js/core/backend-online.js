@@ -48,9 +48,11 @@ export function start(config) {
   }
   patch({ mode: 'online' });
   onAuthStateChanged(auth, (user) => {
+    const elsewhere = state.user && !leaving; // la connexion s'est fermée sans nous : déconnecté depuis un autre onglet
     closeAll();
     if (!user) {
       patch({ phase: 'auth', user: null, member: null, club: null, clubKnown: false, preview: null });
+      if (elsewhere) erase().then(() => location.reload());
       return;
     }
     patch({ user: { uid: user.uid, email: user.email }, phase: state.phase === 'app' ? 'app' : 'boot' });
@@ -62,8 +64,27 @@ const ms = (v) => (v && typeof v.toMillis === 'function' ? v.toMillis() : v);
 function read(snap) {
   const d = snap.data({ serverTimestamps: 'estimate' });
   if (!d) return null;
-  for (const k of ['createdAt', 'updatedAt', 'expiresAt', 'joinedAt']) if (k in d) d[k] = ms(d[k]);
+  for (const k of ['createdAt', 'updatedAt', 'expiresAt', 'joinedAt', 'out']) if (k in d) d[k] = ms(d[k]);
   return d;
+}
+
+// Demande au serveur sans passer par la copie locale, que les onglets partagent
+function ask(path, token, more) {
+  const { projectId, emulator } = onlineConfig();
+  const at = emulator ? `http://${emulator.host}:${emulator.port}` : 'https://firestore.googleapis.com';
+  return fetch(`${at}/v1/projects/${projectId}/databases/(default)/documents/${path}`, { cache: 'no-store', ...more, headers: { Authorization: `Bearer ${token}` } });
+}
+
+// Ce compte n'est-il dans aucun club ? null : le serveur n'a rien dit de sûr
+async function absent(uid) {
+  for (let i = 0; i < 4; i += 1) {
+    if (i) await new Promise((r) => { setTimeout(r, 700 * i); });
+    if (auth.currentUser?.uid !== uid) return null;
+    const r = await auth.currentUser.getIdToken().then((token) => ask(`members/${uid}`, token)).catch(() => null);
+    if (r?.ok) return false;
+    if (r?.status === 404) return true;
+  }
+  return null;
 }
 
 function openAccount(uid) {
@@ -82,11 +103,12 @@ function openAccount(uid) {
     // Compte tout juste créé : tant que le serveur n'a pas validé, il refuserait toute lecture
     if (!known && d.metadata.hasPendingWrites && !d.get('joinedAt')) return;
     if (!d.exists()) {
-      // Hors ligne et rien en mémoire : on attend la vraie réponse du serveur
-      if (d.metadata.fromCache && !known) return;
-      closeMember();
-      resetData();
-      patch({ member: null, phase: 'join' });
+      if (d.metadata.fromCache) return; // seul le serveur peut dire que ce compte n'est pas, ou n'est plus, dans le club
+      // Avec deux onglets, la base répond parfois « rien » une fraction de seconde avant d'envoyer le compte : on demande au serveur lui-même
+      absent(uid).then((sure) => {
+        if (sure === false || auth.currentUser?.uid !== uid) return;
+        if (known || pref.get('synced')) { if (sure) sentOut('gone'); } else patch({ member: null, phase: 'join' });
+      });
       return;
     }
     known = true;
@@ -95,8 +117,11 @@ function openAccount(uid) {
       closeMember();
       resetData();
       patch({ member, phase: 'blocked' });
+      // L'appareil oublie l'équipe mais garde la connexion : si l'accès est rétabli, le site se rouvre tout seul
+      if (pref.get('synced') && !d.metadata.fromCache) erase().then(() => location.reload());
       return;
     }
+    if (member.out) checkSession(member.out);
     patch({ member, phase: 'app' });
     openMember();
   }, fail));
@@ -177,9 +202,7 @@ export async function keepSeat() {
 }
 // La page se ferme : le navigateur envoie cette demande-là même après, et les autres voient tout de suite qu'on est parti
 export function dropSeat() {
-  const { projectId, emulator } = onlineConfig();
-  const at = emulator ? `http://${emulator.host}:${emulator.port}` : 'https://firestore.googleapis.com';
-  fetch(`${at}/v1/projects/${projectId}/databases/(default)/documents/voice/${auth.currentUser.uid}`, { method: 'DELETE', headers: { Authorization: `Bearer ${pass}` }, keepalive: true }).catch(() => {});
+  ask(`voice/${auth.currentUser.uid}`, pass, { method: 'DELETE', keepalive: true }).catch(() => {});
 }
 
 export const watchCalls = (fn, refused) => onSnapshot(query(collection(db, 'calls'), where('who', 'array-contains', auth.currentUser.uid)), { includeMetadataChanges: true },
@@ -431,15 +454,40 @@ export async function changePassword(current, next) {
   await updatePassword(auth.currentUser, next);
 }
 
-export async function logout() {
-  if (state.pending && navigator.onLine) await Promise.race([waitForPendingWrites(db), new Promise((r) => { setTimeout(r, 4000); })]);
+// Rien de l'équipe ne doit rester lisible sur l'appareil après la déconnexion
+async function erase() {
+  pref.set('synced', null);
+  pref.drop('draft:');
+  await terminate(db).then(() => clearIndexedDbPersistence(db)).catch(() => {});
+}
+
+let leaving = false;
+async function leave() {
+  leaving = true;
   closeAll();
   await signOut(auth);
   resetData();
-  // Rien de l'équipe ne doit rester lisible sur l'appareil après la déconnexion
-  pref.set('synced', null);
-  await terminate(db).then(() => clearIndexedDbPersistence(db)).catch(() => {});
+  await erase();
+}
+
+export async function logout() {
+  if (state.pending && navigator.onLine) await Promise.race([waitForPendingWrites(db), new Promise((r) => { setTimeout(r, 4000); })]);
+  await leave();
   location.replace(location.pathname);
+}
+
+// Un admin a déconnecté ce compte : l'appareil oublie tout, puis la page de connexion dit pourquoi (voir gate.js)
+async function sentOut(why) {
+  if (leaving) return;
+  pref.set('sentOut', why);
+  await leave();
+  history.replaceState(null, '', `${location.pathname}#/accueil`);
+  location.reload();
+}
+
+// « Fermer sa session » : un admin note l'heure sur le compte. Toute session ouverte avant s'arrête, sur tous les appareils ; une nouvelle connexion repart.
+function checkSession(closed) {
+  auth.currentUser?.getIdTokenResult().then((t) => { if (Date.parse(t.authTime) < closed) sentOut('closed'); }, () => {}); // sans réseau : à la prochaine nouvelle du serveur
 }
 
 export async function deleteAccount(password) {
@@ -448,11 +496,11 @@ export async function deleteAccount(password) {
   const batch = writeBatch(db);
   if (state.member?.personId) batch.update(doc(db, 'people', state.member.personId), { uid: null, ...stamp() });
   if (state.member) batch.delete(doc(db, 'members', uid));
+  leaving = true;
   closeAll();
   await batch.commit();
   await deleteUser(auth.currentUser);
-  pref.set('synced', null);
-  await terminate(db).then(() => clearIndexedDbPersistence(db)).catch(() => {});
+  await erase();
   location.replace(location.pathname);
 }
 
@@ -518,8 +566,9 @@ export async function join(codeText, name) {
 
 export function saveMember(uid, p) {
   track(updateDoc(doc(db, 'members', uid), p));
-  if (p.status === 'blocked') hangUp((x) => x === uid);
+  if (p.status === 'blocked' || p.out) hangUp((x) => x === uid);
 }
+export const closeSession = (uid) => saveMember(uid, { out: serverTimestamp() });
 
 /* ---------- Messages d'erreur ---------- */
 

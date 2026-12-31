@@ -502,6 +502,13 @@ button.row:active, a.row:active { background: var(--panel-2); }
 .menu-i.danger { color: var(--loss); }
 .menu-i > .ic { color: var(--ink-3); }
 .menu-i.danger > .ic { color: inherit; }
+.way { align-items: start; padding-block: 12px; }
+.way small { margin-top: 3px; }
+.way:not(.on) > .ic:last-child { visibility: hidden; }
+.way.on > .ic { color: var(--ink); }
+.told { grid-template-columns: auto 1fr; align-items: start; color: var(--ink-2); }
+.told > .ic { color: var(--red-2); }
+.told strong { color: var(--ink); }
 #toasts { position: fixed; z-index: 70; left: 12px; right: 12px; bottom: calc(var(--nav) + var(--sb) + var(--bars) + 14px); display: grid; gap: 8px; justify-items: center; pointer-events: none; }
 body:has(.fab) #toasts { bottom: calc(var(--nav) + var(--sb) + var(--bars) + 78px); }
 html.kb #toasts { bottom: 14px; }

@@ -169,7 +169,7 @@ export function EventView({ id }) {
   const t = team(ev.teamId);
   const manage = can('calendar', ev.teamId || '');
   const squad = players(ev.teamId || undefined).filter((p) => p.status !== 'inactive');
-  const crowd = [...squad, ...staff(ev.teamId || undefined).filter((p) => !squad.includes(p))];
+  const crowd = [...squad, ...staff(ev.teamId || undefined).filter((p) => !squad.includes(p) && p.status !== 'inactive')];
   const answer = (p) => ev.rsvp?.[p.id]?.s;
   const groups = [...RSVP.map((r) => ({ ...r, people: crowd.filter((p) => answer(p) === r.id) })), { id: '', label: 'Sans réponse', people: crowd.filter((p) => !answer(p)) }];
   const url = /^https?:\/\//i.test(ev.place || '') ? safeUrl(ev.place) : '';

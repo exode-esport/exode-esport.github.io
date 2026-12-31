@@ -1,5 +1,6 @@
 import { h } from '../core/dom.js';
-import { state, get, list, teams, team, players, matches, can, isMe, person, rolesOf } from '../core/store.js';
+import { icon } from '../core/icons.js';
+import { state, get, list, teams, team, players, matches, can, isAdmin, isMe, person, rolesOf } from '../core/store.js';
 import { save, remove, backend } from '../core/backend.js';
 import { gamesOf, rowsOf } from '../core/stats.js';
 import { laneOf, LANES, PLAYER_STATUS, STAFF_JOBS, RANKS, POOL_LEVELS, roleLabel } from '../core/constants.js';
@@ -186,10 +187,14 @@ export function linkSheet(p) {
 // Fiches de joueurs sans compte : leurs stats ont été saisies avant l'inscription
 export const freeFiles = () => players().filter((p) => !p.uid && p.id !== state.member?.personId);
 
+// Quelqu'un revient : sa fiche quitte les anciens
+export const comesBack = (p) => { if (p?.status === 'inactive' && can('people', p.teamIds?.length ? p.teamIds : '')) save('people', { id: p.id, status: 'main' }); };
+
 function attach(m, id) {
   if (state.mode !== 'online') { backend().saveMe({ personId: id }); return; }
   const uid = m.id || state.user.uid;
   save('people', { id, uid });
+  comesBack(person(id));
   backend().saveMember(uid, { personId: id, teamIds: person(id).teamIds || [], coachOf: (m.role || state.member.role) === 'player' ? rolesOf(person(id)).coaches : [] });
 }
 
@@ -199,7 +204,7 @@ export async function linkAccount(m = state.member) {
   const free = freeFiles();
   const id = await pickFrom({
     title: self ? 'Laquelle est la tienne ?' : `La fiche de ${m.name}`, search: free.length > 8,
-    items: free.map((p) => ({ id: p.id, label: p.name, sub: laneOf(p.lane)?.label, lead: avatar(p, 36) })),
+    items: free.map((p) => ({ id: p.id, label: p.name, sub: [laneOf(p.lane)?.label, p.status === 'inactive' && 'inactif'].filter(Boolean).join(' · '), lead: avatar(p, 36) })),
   });
   const p = person(id);
   if (!p) return;
@@ -212,6 +217,53 @@ export async function linkAccount(m = state.member) {
   if (used) save('people', { id: old.id, uid: null }); else if (old) remove('people', old.id);
   toast(self ? `Ton compte est relié à ${p.name}` : `${m.name} est relié à ${p.name}`, { kind: 'good' });
 }
+
+/* ---------- Déconnecter quelqu'un ---------- */
+
+// Le compte de cette fiche, si on peut le déconnecter : il faut être admin, et ce n'est ni le sien ni celui du propriétaire
+const cuttable = (m) => !!m && isAdmin() && state.mode === 'online' && m.id !== state.user.uid && m.id !== state.club?.ownerUid;
+export const accountOf = (p) => { const m = p?.uid && get('members', p.uid); return cuttable(m) ? m : null; };
+
+// Codes qui la laisseraient rentrer : le sien, s'il sert encore, et ceux préparés pour sa fiche
+const openCodes = (m) => list('invites', (i) => (i.id === m.invite || (m.personId && i.personId === m.personId)) && i.uses < i.maxUses && i.expiresAt > Date.now());
+export function dropAccount(m) {
+  for (const i of openCodes(m)) remove('invites', i.id);
+  remove('members', m.id);
+}
+
+// Un joueur s'en va, un compte à mettre en pause, un téléphone perdu : trois façons de couper quelqu'un
+function disconnect(m) {
+  const p = person(m.personId);
+  const name = p?.name || m.name;
+  const shared = openCodes(m).some((i) => i.maxUses > 1);
+  const ways = [
+    { icon: 'logout', label: 'N’est plus dans l’équipe', done: `${name} n’est plus dans le club`,
+      sub: `Son compte n’ouvre plus rien, sur aucun appareil.${p ? ' Sa fiche et ses stats restent, avec les anciens.' : ''}${shared ? ' Son code d’invitation servait encore : il est annulé.' : ''}`,
+      run: () => { if (p) save('people', { id: p.id, uid: null, status: 'inactive' }); dropAccount(m); } },
+    m.status !== 'blocked' && { icon: 'ban', label: 'Couper son accès pour l’instant', sub: 'Ne voit plus rien, jusqu’à ce que tu le rétablisses.', done: `${name} : accès coupé`,
+      run: () => backend().saveMember(m.id, { status: 'blocked' }) },
+    m.status !== 'blocked' && { icon: 'lock', label: 'Fermer sa session', sub: 'Garde son accès, mais doit remettre son email et son mot de passe. Utile pour un téléphone perdu ou prêté.', done: `${name} : session fermée`,
+      run: () => backend().closeSession(m.id) },
+  ].filter(Boolean);
+  let way = null;
+  const ok = btn('Déconnecter', { kind: 'danger', disabled: true, onclick: () => { l.close(); way.run(); toast(way.done, { kind: 'good' }); } });
+  const rows = ways.map((w) => h('button.menu-i.way', { role: 'radio', 'aria-checked': 'false', onclick: () => {
+    way = w;
+    ok.disabled = false;
+    rows.forEach((r, i) => { r.classList.toggle('on', ways[i] === w); r.setAttribute('aria-checked', String(ways[i] === w)); });
+  } }, icon(w.icon), h('span', w.label, h('small', w.sub)), icon('check', 20)));
+  const l = sheet({
+    title: `Déconnecter ${name}`, modal: true,
+    body: h('div.menu', { role: 'radiogroup', 'aria-label': 'Façon de déconnecter' }, rows),
+    foot: [btn('Annuler', { onclick: () => l.close() }), ok],
+  });
+}
+
+// Pour un menu : ce qu'un admin peut faire du compte
+export const accountActions = (m) => (cuttable(m) ? [
+  m.status === 'blocked' && { icon: 'check', label: 'Rétablir son accès', run: () => { backend().saveMember(m.id, { status: 'active' }); toast(`${m.name} : accès rétabli`, { kind: 'good' }); } },
+  { icon: 'logout', label: 'Déconnecter', danger: true, run: () => disconnect(m) },
+] : []);
 
 export function newFile() {
   const id = save('people', { kind: 'player', name: state.member.name, lane: '', status: 'main', teamIds: [] });

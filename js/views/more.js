@@ -39,7 +39,7 @@ function adminPages() {
     can('club') && { to: 'admin/club', icon: 'crown', label: 'Le club', sub: 'Nom, logo et propriétaire' },
     can('club') && { to: 'admin/visiteurs', icon: 'globe', label: 'Page visiteurs', sub: visit().on ? 'Ouverte à tous, sans compte' : 'Fermée : résultats et équipes, sans compte' },
     can('club') && { to: 'admin/youtube', icon: 'video', label: 'Envoi sur YouTube', sub: linked() ? 'Relié : les vidéos partent du site' : 'À relier une fois pour envoyer tes fichiers' },
-    (isAdmin() || can('invites')) && { to: 'admin/membres', icon: 'key', label: 'Membres et invitations', sub: online ? 'Comptes, rôles et codes' : 'Disponible une fois la base en ligne' },
+    (isAdmin() || can('invites')) && { to: 'admin/membres', icon: 'key', label: 'Membres et invitations', sub: online ? 'Inviter, changer un rôle, déconnecter' : 'Disponible une fois la base en ligne' },
     isAdmin() && { to: 'admin/droits', icon: 'lock', label: 'Droits de chaque rôle', sub: 'Ce que peuvent faire coachs et joueurs' },
     can('club') && { to: 'admin/stats', icon: 'stats', label: 'Stats suivies', sub: 'En masquer, en créer' },
     can('club') && { to: 'admin/listes', icon: 'swords', label: 'Types de matchs et champions', sub: 'Listes proposées dans les formulaires' },

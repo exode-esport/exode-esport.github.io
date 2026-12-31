@@ -1,20 +1,20 @@
 import { h, mount } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { state, matches, matchOf, team, person, can } from '../core/store.js';
-import { remove } from '../core/backend.js';
+import { save, remove } from '../core/backend.js';
 import { score, result, isNum, ourKills, theirKills, ourGold, theirGold, matchSummary, gamesOf } from '../core/stats.js';
 import { PLAYER_STATS, TEAM_STATS, TEAM_FLAGS, MULTI, laneOf, LANES } from '../core/constants.js';
 import { visit } from '../core/showcase.js';
 import { champName } from '../core/champions.js';
 import * as f from '../core/format.js';
-import { shareText, section, btn, iconBtn, chips, empty, tag, tile, champIcon, lane, ask, toast, split, row } from '../ui/kit.js';
+import { shareText, section, btn, iconBtn, chips, empty, tag, tile, champIcon, pickChampion, lane, ask, toast, split, row } from '../ui/kit.js';
 import { versus, table, formStrip } from '../ui/charts.js';
 import { link, go, ui, back } from '../app.js';
-import { teamBar, matchRow, matchTypes, typeLabel, personName, resultWord, sideNames } from './common.js';
+import { teamBar, matchRow, matchTypes, typeLabel, personName, resultWord, sideNames, favourites } from './common.js';
 import { newMatch } from './match-edit.js';
 import { films, addVideo } from './videos.js';
 import { videosOf } from '../core/videos.js';
-import { rivalPath, rivalTeamPath } from './rivals.js';
+import { rivalPath, rivalTeamPath, suggestFor } from './rivals.js';
 import { identify, inGame } from './past.js';
 
 /* ---------- Liste ---------- */
@@ -70,17 +70,33 @@ function badges(p) {
 
 const outcome = (win) => (win === true ? 'Victoire' : win === false ? 'Défaite' : 'À compléter');
 
-// who : demande qui est un joueur de chez nous que le site n'a pas reconnu
-function board(list, { title, win, enemy, titleTo, who }) {
+// Champion qu'une capture n'a pas donné : on le choisit ici, sans rouvrir tout le formulaire. key : 'p' pour nous, 'e' en face
+async function giveChampion(id, at, key, i) {
+  const line = () => matchOf(id)?.games[at]?.[key]?.[i];
+  const g = matchOf(id).games[at];
+  const p = line();
+  const c = await pickChampion({ title: `Champion de ${playerLabel(p)}`, suggest: p.pid ? favourites(p.pid) : suggestFor(p.name), taken: [...(g.p || []), ...(g.e || [])].map((x) => x.champ).filter(Boolean) });
+  const now = matchOf(id); // relu : quelqu'un d'autre a pu modifier le match pendant ce temps
+  if (!c || !line() || line().champ || kda(line()) !== kda(p)) return;
+  save('matches', { id, [now.watch ? 'seen' : 'games']: now.games.map((x, n) => (n === at ? { ...x, [key]: x[key].map((y, k) => (k === i ? { ...y, champ: c } : y)) } : x)) });
+  toast(`${champName(c)} : c’est enregistré`, { kind: 'good' });
+}
+
+// who : demande qui est un joueur de chez nous que le site n'a pas reconnu ; fill : demande le champion qui manque
+function board(list, { title, win, enemy, titleTo, who, fill }) {
   if (!list?.length) return null;
   return h('div.rows', h('div.board-h', titleTo ? h('a.link', { href: link(titleTo) }, title) : h('span', title), h('span', { class: win === true ? 'w' : win === false ? 'l' : 'muted' }, outcome(win))),
     [...list].sort(byLane).map((p) => {
       const to = enemy ? p.name && rivalPath(p.name) : p.pid && person(p.pid) && `fiche/${p.pid}`;
       const unknown = !enemy && !p.pid && who;
-      const inner = [champIcon(p.champ, 42),
-        h('span.pl-n', h('b', p.lane && lane(p.lane, 15), h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis' } }, playerLabel(p))), h('small', enemy && !p.name ? laneOf(p.lane)?.label : [inGame(person(p.pid)), p.champ ? champName(p.champ) : 'Champion non indiqué'].filter(Boolean).join(' · '), unknown && !p.guest && [' · ', h('span', { style: { color: 'var(--red-2)' } }, 'Qui est-ce ?')])),
+      const blank = !p.champ && !unknown && fill;
+      const red = (x) => h('span', { style: { color: 'var(--red-2)' } }, x);
+      const sub = [...(enemy && !p.name ? [laneOf(p.lane)?.label] : [inGame(person(p.pid)), p.champ ? champName(p.champ) : !blank && 'Champion non indiqué']),
+        blank && red('Choisir le champion'), unknown && !p.guest && red('Qui est-ce ?')].filter(Boolean);
+      const inner = [champIcon(p.champ, 42, { add: !!blank }),
+        h('span.pl-n', h('b', p.lane && lane(p.lane, 15), h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis' } }, playerLabel(p))), h('small', sub.flatMap((x, n) => (n ? [' · ', x] : [x])))),
         h('span.pl-k', h('b', kda(p)), h('small', { style: { display: 'flex', gap: '4px', justifyContent: 'flex-end' } }, badges(p)))];
-      return to ? h('a.pl', { href: link(to) }, inner) : unknown ? h('button.pl', { onclick: () => who(p) }, inner) : h('div.pl', inner);
+      return blank ? h('button.pl', { onclick: () => fill(list.indexOf(p)) }, inner) : to ? h('a.pl', { href: link(to) }, inner) : unknown ? h('button.pl', { onclick: () => who(p) }, inner) : h('div.pl', inner);
     }));
 }
 
@@ -169,8 +185,8 @@ export function Match({ id, film }, { refresh }) {
         edit && btn('Ajouter le détail', { kind: 'red', onclick: () => go(`match/${id}/modifier`) })),
       // Les deux équipes côte à côte, comme dans le jeu ; l'une sous l'autre à droite de la vidéo, quand il y en a une
       (g.p?.length > 0 || g.e?.length > 0) && h('div', { class: both && !player ? 'cols stack-l' : 'stack-l' },
-        board(g.p, { title: us, win: g.win, enemy: !!m.watch, titleTo: m.watch && m.opp0?.name && rivalTeamPath(m.opp0.name), who: edit && ((p) => identify(m, st.game, p)) }),
-        board(g.e, { title: them, win: typeof g.win === 'boolean' ? !g.win : null, enemy: true, titleTo: m.opp?.name && rivalTeamPath(m.opp.name) })));
+        board(g.p, { title: us, win: g.win, enemy: !!m.watch, titleTo: m.watch && m.opp0?.name && rivalTeamPath(m.opp0.name), who: edit && ((p) => identify(m, st.game, p)), fill: edit && ((i) => giveChampion(id, st.game, 'p', i)) }),
+        board(g.e, { title: them, win: typeof g.win === 'boolean' ? !g.win : null, enemy: true, titleTo: m.opp?.name && rivalTeamPath(m.opp.name), fill: edit && ((i) => giveChampion(id, st.game, 'e', i)) })));
     mount(versusBox, (totals.length > 0 || firsts.length > 0) && section('Face à face', null, h('div.card', totals.length > 0 && versus(totals, us, them),
       firsts.length > 0 && h('div.inline', { style: { marginTop: '14px', gap: '7px' } }, firsts.map((x) => tag(`${x.label} : ${m.watch ? (g.first[x.k] === 'us' ? us : them) : g.first[x.k] === 'us' ? 'nous' : 'eux'}`, g.first[x.k] === 'us' ? 'silver' : ''))))));
     mount(extras, (g.bansUs?.length > 0 || g.bansThem?.length > 0) && section('Bans', null, h('div.card.stack', banRow(m.watch ? us : 'Nos bans', g.bansUs), banRow(m.watch ? them : 'Leurs bans', g.bansThem))));

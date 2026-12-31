@@ -74,8 +74,10 @@ async function deleteTeam(t) {
 
 /* ---------- Liste ---------- */
 
+const active = (p) => p.status !== 'inactive';
+
 function rosterStrip(t) {
-  const all = players(t.id);
+  const all = players(t.id).filter(active);
   return h('div.comp', LANES.map((l) => {
     const p = all.find((x) => x.lane === l.id && x.status === 'main') || all.find((x) => x.lane === l.id);
     return h('span', p ? avatar(p, 44) : h('span.ava', { style: { '--sz': '44px', background: 'none', border: '1px dashed var(--line)' } }, lane(l.id, 18)), h('small', p?.name || l.label));
@@ -93,7 +95,7 @@ export function Teams() {
         const s = teamSummary(gamesOf(matches(t.id)));
         return h('a.card.stack', { href: link(`equipe/${t.id}`), style: { borderLeft: `3px solid ${t.color}` } },
           h('div.spread',
-            h('div.who', teamLogo(t, 44), h('div', h('h2.cond', { style: { fontSize: '21px' } }, t.name), h('small', [t.info, f.plural(players(t.id).length, 'joueur')].filter(Boolean).join(' · ')))),
+            h('div.who', teamLogo(t, 44), h('div', h('h2.cond', { style: { fontSize: '21px' } }, t.name), h('small', [t.info, f.plural(players(t.id).filter(active).length, 'joueur')].filter(Boolean).join(' · ')))),
             s.games > 0 && h('div.right', h('strong.cond', { style: { fontSize: '22px' } }, f.pct(s.wr)), h('div', h('small', 'victoires')))),
           rosterStrip(t));
       })) : empty('team', 'Aucune équipe', can('teams', '') ? 'Crée ta première équipe, puis ajoute tes joueurs et ton staff.' : "L'admin n'a pas encore créé d'équipe.",
@@ -109,7 +111,7 @@ export function Teams() {
 function personRow(p, { games, crew = p.kind === 'staff' } = {}) {
   const rows = games ? rowsOf(games, p.id) : [];
   const kda = measure(rows, 'kda').v;
-  const sub = crew ? p.job || 'Coach' : [p.status !== 'main' && PLAYER_STATUS.find((x) => x.id === p.status)?.label, p.riotId || laneOf(p.lane)?.long].filter(Boolean).join(' · ');
+  const sub = [p.status !== 'main' && PLAYER_STATUS.find((x) => x.id === p.status)?.label, crew ? p.job || 'Coach' : p.riotId || laneOf(p.lane)?.long].filter(Boolean).join(' · ');
   return h('a.row', { href: link(`fiche/${p.id}`) }, avatar(p, 42),
     h('span.row-t', h('b', p.name), h('small', sub)),
     h('span.row-e',
@@ -121,8 +123,9 @@ function personRow(p, { games, crew = p.kind === 'staff' } = {}) {
 export function Team({ id }) {
   const t = team(id);
   if (!t) return { title: 'Équipe', body: empty('team', 'Équipe introuvable', "Elle a peut-être été supprimée.", btn('Voir les équipes', { onclick: () => go('equipes', { replace: true }) })) };
-  const roster = players(id);
-  const crew = staff(id);
+  const roster = players(id).filter(active);
+  const crew = staff(id).filter(active);
+  const former = list('people', (p) => (p.teamIds || []).includes(id) && !active(p)).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
   const ms = matches(id);
   const games = gamesOf(ms);
   const s = teamSummary(games);
@@ -172,6 +175,7 @@ export function Team({ id }) {
         .map((p) => h('div.lane-row', { style: { display: 'grid', gridTemplateColumns: '40px 1fr', alignItems: 'center' } }, h('span', { style: { display: 'grid', placeItems: 'center' } }, lane(p.lane, 20)), personRow(p, { games })))) : h('p.muted', 'Aucun titulaire pour le moment.'))
         : empty('users', 'Aucun joueur', editPeople ? 'Ajoute les joueurs de cette équipe.' : "Les joueurs n'ont pas encore été ajoutés.", editPeople && btn('Ajouter un joueur', { kind: 'red', icon: 'plus', onclick: () => personSheet(null, { kind: 'player', teamIds: [id] }) }))],
       ['a', rest.length > 0 && section('Autres joueurs', null, h('div.rows', rest.map((p) => personRow(p, { games }))))],
+      ['a', former.length > 0 && section('Anciens et inactifs', null, h('div.rows', former.map((p) => personRow(p, { games }))))],
       ['b', crew.length > 0 && section('Staff', null, h('div.rows', crew.map((p) => personRow(p, { crew: true }))))],
       ['b', ms.length > 0 && section('Derniers matchs', null, h('div.rows', ms.slice(0, 5).map((m) => matchRow(m))))]]),
     ],

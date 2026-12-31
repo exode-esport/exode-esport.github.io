@@ -14,6 +14,7 @@ import { phone, android, installed } from '../core/device.js';
 import * as web from '../core/web.js';
 import { installable, install } from '../core/install.js';
 import { leave } from '../core/voice.js';
+import { draftMatch } from './match-edit.js';
 import { dropAll } from '../core/youtube.js';
 import { backupData, countText } from './admin.js';
 
@@ -100,7 +101,8 @@ export function Settings() {
         online && row({ lead: icon('lock'), title: 'Changer mon mot de passe', onclick: changePassword, end: icon('right', 18) }),
         online && row({ lead: icon('logout'), title: 'Se déconnecter', onclick: async () => {
           const wait = state.pending ? ` ${f.plural(state.pending, 'changement')} en attente de réseau ${state.pending > 1 ? 'seront perdus' : 'sera perdu'}.` : '';
-          if (await ask({ title: 'Se déconnecter ?', text: `Les données de l’équipe seront effacées de cet appareil et reviendront à la prochaine connexion.${wait}`, ok: 'Se déconnecter' })) { leave(); dropAll(); backend().logout(); }
+          const lost = draftMatch() ? ' Le match que tu as commencé sans l’enregistrer sera perdu.' : '';
+          if (await ask({ title: 'Se déconnecter ?', text: `Les données de l’équipe seront effacées de cet appareil et reviendront à la prochaine connexion.${wait}${lost}`, ok: 'Se déconnecter' })) { leave(); dropAll(); backend().logout(); }
         } }))),
       installRow() && section('Cet appareil', null, h('div.rows', installRow())),
       !online && section('Partager avec l’équipe', null, h('div.card.stack', h('p.lead', 'Ce club n’est pas encore en ligne : toi seul le vois. Connecte la base en ligne pour que toute l’équipe partage les mêmes données.'),

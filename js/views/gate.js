@@ -57,13 +57,21 @@ function welcome() {
 
 /* ---------- Connexion ---------- */
 
+// Déconnecté par un admin (voir sentOut) : dire pourquoi, jusqu'à la prochaine connexion
+const SENT_OUT = {
+  gone: ['Tu ne fais plus partie du club', 'Un admin a retiré ton compte. Pour revenir, demande une nouvelle invitation.'],
+  closed: ['Ta session a été fermée', 'Un admin l’a fermée. Ton accès n’a pas changé : reconnecte-toi.'],
+};
+
 function auth() {
   const box = h('div.gate');
   let password = '';
-  st.tab ||= pref.get('invite') ? 'up' : 'in';
+  const why = SENT_OUT[pref.get('sentOut')];
+  st.tab ||= pref.get('invite') && !st.email ? 'up' : 'in'; // déjà venu sur cet appareil : il a un compte
   function draw() {
     const signup = st.tab === 'up';
     mount(box, head(!signup ? 'Connecte-toi avec ton compte EXODE : le même que dans l’app.' : pref.get('invite') ? 'Crée ton compte pour rejoindre l’équipe.' : 'Crée ton compte, puis entre le code donné par ton admin.'),
+      why && h('div.card.stack.told', { role: 'status' }, icon('logout', 24), h('div', h('strong', why[0]), h('p', why[1]))),
       segment([{ id: 'in', label: 'Connexion' }, { id: 'up', label: 'Nouveau compte' }], st.tab, (v) => { st.tab = v; draw(); }, 'Connexion ou inscription'),
       form([
         field('Email', input({ type: 'email', value: st.email, autocomplete: 'username', inputmode: 'email', autocapitalize: 'off', required: true, oninput: (e) => { st.email = e.target.value; } })),
@@ -73,6 +81,7 @@ function auth() {
         if (signup && password.length < 8) stop('Mot de passe trop court : 8 caractères minimum.');
         await (signup ? backend().signUp(email, password) : backend().signIn(email, password));
         pref.set('email', email);
+        pref.set('sentOut', null);
       }),
       !signup && btn('Mot de passe oublié', { kind: 'plain', onclick: async () => {
         const email = st.email.trim();
@@ -117,7 +126,7 @@ function waiting() {
   return h('div.boot', h('div.stack', { style: { justifyItems: 'center', gap: '26px' } }, banner(), late));
 }
 
-const blocked = () => h('div.gate', h('div.gate-l', h('span', { style: { color: 'var(--loss)' } }, icon('lock', 54)), h('h2', 'Accès bloqué'), h('p', 'Un admin du club a suspendu ton compte. Contacte-le pour en savoir plus.')), signOutBtn());
+const blocked = () => h('div.gate', h('div.gate-l', h('span', { style: { color: 'var(--loss)' } }, icon('lock', 54)), h('h2', 'Ton accès est coupé'), h('p', 'Un admin du club l’a coupé pour l’instant. Contacte-le pour en savoir plus.')), signOutBtn());
 
 const closed = () => h('div.gate',
   h('div.gate-l', h('span', { style: { color: 'var(--loss)' } }, icon('lock', 54)), h('h2', 'La base n’est pas prête'),

@@ -1,5 +1,5 @@
 import { h } from '../core/dom.js';
-import { state, person, team, matches, players, list, can, canEditPerson, isMe, get, playsIn, coachesIn, followedIn } from '../core/store.js';
+import { state, person, team, matches, players, list, can, canEditPerson, isAdmin, isMe, get, playsIn, coachesIn, followedIn } from '../core/store.js';
 import { save, remove } from '../core/backend.js';
 import {
   gamesOf, rowsOf, measure, metricsFor, rolling, gradeSummary, championTable, allRows, metric, isNum, groupRows, faceToFace, matesOf, records, LENGTHS, lengthOf,
@@ -8,10 +8,10 @@ import { LANES, laneOf, PLAYER_STATUS, POOL_LEVELS } from '../core/constants.js'
 import { champName } from '../core/champions.js';
 import * as f from '../core/format.js';
 import * as web from '../core/web.js';
-import { section, btn, iconBtn, avatar, empty, tile, tag, lane, menu, ask, toast, segment, chips, champIcon, copyText, split } from '../ui/kit.js';
+import { section, btn, iconBtn, avatar, empty, tile, tag, lane, menu, ask, toast, toggle, segment, chips, champIcon, copyText, split } from '../ui/kit.js';
 import { lineChart, formStrip, table, barList, versus } from '../ui/charts.js';
 import { link, go, ui, back } from '../app.js';
-import { personSheet, poolSheet, linkSheet } from './person-edit.js';
+import { personSheet, poolSheet, linkSheet, accountOf, accountActions, dropAccount } from './person-edit.js';
 import { matchTypes, typeLabel, recordRows } from './common.js';
 import { rivalTeamPath } from './rivals.js';
 import { noteCard, noteSheet } from './notes.js';
@@ -165,7 +165,7 @@ export function identity(p) {
   return h('div.hero',
     h('div.who', avatar(p, 72), h('div', h('h2', p.name),
       h('div.inline', { style: { gap: '7px' } }, isPlayer ? [p.lane && lane(p.lane, 18), h('span.lead', laneOf(p.lane)?.long || 'Voie à définir')] : h('span.lead', p.job || 'Staff')),
-      h('div.inline', { style: { gap: '6px' } }, (p.teamIds || []).map((t) => team(t) && tag(`${team(t).name}${isPlayer && coachesIn(p, t) ? (playsIn(p, t) ? ' · joueur et coach' : ' · coach') : ''}`)), isPlayer && p.status && p.status !== 'main' && tag(PLAYER_STATUS.find((x) => x.id === p.status)?.label), p.rank && tag(p.rank, 'silver')))),
+      h('div.inline', { style: { gap: '6px' } }, (p.teamIds || []).map((t) => team(t) && tag(`${team(t).name}${isPlayer && coachesIn(p, t) ? (playsIn(p, t) ? ' · joueur et coach' : ' · coach') : ''}`)), p.status && p.status !== 'main' && tag(PLAYER_STATUS.find((x) => x.id === p.status)?.label), p.rank && tag(p.rank, 'silver')))),
     h('div.btns',
       p.wrLink && btn('Voir dans Wild Rift', { kind: 'red', small: true, icon: 'external', onclick: () => web.openUrl(p.wrLink) }),
       !p.wrLink && isMe(p.id) && can('self') && btn('Lier mon compte Wild Rift', { kind: 'red', small: true, icon: 'link', onclick: () => linkSheet(p) }),
@@ -188,12 +188,18 @@ export function Person({ id }, { refresh }) {
     { icon: 'edit', label: isMe(p.id) ? 'Modifier ma fiche' : 'Modifier la fiche', run: () => personSheet(p) },
     { icon: 'link', label: p.wrLink ? 'Changer le lien Wild Rift' : 'Lier le compte Wild Rift', run: () => linkSheet(p) },
     pastAction(p),
-    manage && isPlayer && p.status === 'inactive' && { icon: 'check', label: 'Remettre actif', run: () => { save('people', { id, status: 'main' }); toast(`${p.name} est de nouveau titulaire`, { kind: 'good' }); } },
-    manage && isPlayer && p.status !== 'inactive' && { icon: 'offline', label: 'Passer en inactif', run: () => { save('people', { id, status: 'inactive' }); toast(`${p.name} est inactif`); } },
+    manage && p.status === 'inactive' && { icon: 'check', label: 'Remettre actif', run: () => { save('people', { id, status: 'main' }); toast(`${p.name} est de nouveau ${isPlayer ? 'titulaire' : 'dans le staff'}`, { kind: 'good' }); } },
+    manage && p.status !== 'inactive' && { icon: 'offline', label: 'Passer en inactif', run: () => { save('people', { id, status: 'inactive' }); toast(`${p.name} est inactif`); } },
+    ...accountActions(accountOf(p)),
     manage && { icon: 'trash', label: 'Supprimer la fiche', danger: true, run: async () => {
       const n = rowsOf(gamesOf(matches()), id).length;
-      const ok = await ask({ title: `Supprimer ${p.name} ?`, danger: true, ok: 'Supprimer', text: n ? `Ses ${f.plural(n, 'partie')} resteront dans les stats de l'équipe, sous le nom « Ancien membre ». Pour garder ses stats, passe-le plutôt en inactif.` : 'Sa fiche disparaîtra pour toute l’équipe.' });
-      if (!ok) return;
+      const account = accountOf(p);
+      let cut = true;
+      const what = n ? `Ses ${f.plural(n, 'partie')} resteront dans les stats de l'équipe, sous le nom « Ancien membre ». Pour garder ses stats, passe-le plutôt en inactif.` : 'Sa fiche disparaîtra pour toute l’équipe.';
+      const text = account ? h('div.stack', h('p.lead', what), toggle('Déconnecter aussi son compte', cut, (v) => { cut = v; }, { hint: 'Sinon, il ouvre encore le site du club.' }))
+        : p.uid && !isMe(id) && !isAdmin() ? `${what} Son compte, lui, ouvre encore le site : un admin peut le déconnecter.` : what;
+      if (!(await ask({ title: `Supprimer ${p.name} ?`, danger: true, ok: 'Supprimer', text }))) return;
+      if (account && cut) dropAccount(account);
       remove('people', id);
       toast('Fiche supprimée');
       back('equipes');

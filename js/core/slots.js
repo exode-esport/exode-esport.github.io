@@ -65,7 +65,7 @@ export function evenings(teamId, now = Date.now()) {
   const free = (people) => people.flatMap((p) => freeOf(p.id)).map((x) => ({ ...x, from: Math.max(x.from, soon) })).filter((x) => x.to - x.from >= SHORT);
   const squad = crew(teamId);
   const all = free(squad);
-  const others = free(staff(teamId).filter((p) => !squad.includes(p)));
+  const others = free(staff(teamId).filter((p) => !squad.includes(p) && p.status !== 'inactive'));
   return [...new Set(all.map((x) => x.day))].sort((a, b) => a - b).map((day) => {
     const here = all.filter((x) => x.day === day);
     let best = null;
