@@ -1,9 +1,9 @@
 // Garde le site entier dans l'appareil : il s'ouvre sans réseau, et jamais avec des fichiers de deux versions mélangées.
 // outils/publier_site.py écrit ici le numéro et la liste des fichiers avec leur empreinte. Liste vide (essais) : tout passe par le réseau.
-const VERSION = '2.5.1-ef2f2793';
+const VERSION = '2.6.0-60b2326b';
 const FILES = {
  "confidentialite.html": "dd108bac861783c1",
- "css/app.css": "0b1c47a88df91aac",
+ "css/app.css": "6c9adfd37a67efc8",
  "css/visite.css": "222f554207353886",
  "firestore.rules": "4608ad125cecd9ba",
  "img/coin-bd.webp": "c1a6169235f7d431",
@@ -15,71 +15,74 @@ const FILES = {
  "img/icon-192.png": "20d00065144366b8",
  "img/icon-512.png": "860d0908ec0e9606",
  "img/logo-s.webp": "135b932569b6a8d4",
- "img/portraits-jeu.jpg": "fad4ecef38bd21ed",
- "img/portraits.jpg": "331beefd1017bbbc",
- "index.html": "c66311a6825e0600",
+ "index.html": "558bad2ae17a8d06",
  "js/app.js": "3faede9f7e5136e7",
  "js/boot.js": "b4113fecab8119a0",
- "js/config.js": "105134f95872a860",
+ "js/config.js": "fae3459bffab1a3b",
  "js/core/backend-local.js": "96c9e17603d165fe",
  "js/core/backend-online.js": "eae34b601ee2332b",
  "js/core/backend.js": "7b01d1662dc48293",
- "js/core/champions.js": "e0ec0181d2579b41",
+ "js/core/build.js": "62bfe988ef08b9fd",
+ "js/core/champions.js": "693388358a524f96",
  "js/core/chat.js": "b863bb2e83edf55c",
  "js/core/constants.js": "8a4c30f56a4279dc",
  "js/core/decor.js": "92595f324e4112eb",
  "js/core/device.js": "bdec8be30875894e",
  "js/core/digits.js": "f6c0c38c7cc8f8ed",
  "js/core/dom.js": "fdde6c07560aa875",
+ "js/core/draft.js": "d963507c851bb533",
  "js/core/format.js": "2befb6a3cf9f0728",
+ "js/core/game-data.js": "aa48fd0b9e1fb0ff",
+ "js/core/gear.js": "8cda022cb927e40f",
  "js/core/glyphs.js": "b7515cf48b039737",
  "js/core/icons.js": "0ad72ab70823dd08",
  "js/core/install.js": "5bfd9352dc6d13a3",
  "js/core/kv.js": "5549edc2a8efbd87",
  "js/core/links.js": "a779b281a06fd565",
  "js/core/marks.js": "0f2e62159a5092f3",
- "js/core/names.js": "9d0f6d96bf706c4c",
+ "js/core/names.js": "7b098cab951ba086",
  "js/core/ocr-pages.js": "69bd0966d327fcda",
  "js/core/ocr-parse.js": "3e9e5d6fc29a58fa",
  "js/core/ocr-words.js": "64e2073c158eb4c7",
- "js/core/portraits.js": "a5f72fc5b543a587",
+ "js/core/portraits.js": "80c76485ca68d9a8",
  "js/core/reader-worker.js": "2df83ecedf59a9c0",
- "js/core/reader.js": "985b5027cf56e5fe",
- "js/core/rivals.js": "2337d20ba519b355",
+ "js/core/reader.js": "78a648c5343e33c5",
+ "js/core/rivals.js": "2f90196804f36c88",
  "js/core/showcase.js": "6043693573f16a11",
  "js/core/slots.js": "013f99ae8ad9022e",
  "js/core/stats.js": "afa9351ece54b43a",
- "js/core/store.js": "67e7c360cfe11301",
+ "js/core/store.js": "d6133ed71df59bac",
  "js/core/videos.js": "e6131963b8fd957e",
  "js/core/voice-meter.js": "a8e3de544495d47d",
  "js/core/voice-room.js": "541bb2ea87bc8962",
  "js/core/voice.js": "328f28a70ee18db0",
  "js/core/web.js": "6c25c3aabbe776cc",
  "js/core/youtube.js": "6137fb5d96a89595",
- "js/data/champions.js": "b881000bf712edef",
- "js/main.js": "92383b5ffbb6ec75",
+ "js/data/champions.js": "31ec7f365a818256",
+ "js/main.js": "d11efb8316c81d1c",
  "js/ui/charts.js": "dade90d2a4ed447c",
- "js/ui/kit.js": "37e7b64db5fc61fc",
- "js/views/admin.js": "09c39a9f1f4585a9",
+ "js/ui/kit.js": "e199fbe193d36bac",
+ "js/views/admin.js": "bf7bb482ebf6baf8",
  "js/views/calendar.js": "bd7703600a0ad95b",
- "js/views/capture.js": "ba6df0db26650168",
+ "js/views/capture.js": "12ed613d5e401c30",
  "js/views/chat.js": "415dcdf6569e817b",
  "js/views/common.js": "28412817635298a6",
+ "js/views/draft.js": "790df1263bc28000",
  "js/views/drafts.js": "bf0e1e432a3ffb68",
  "js/views/gate.js": "4913e335d7d31bf2",
  "js/views/home.js": "587512cf7004c2c7",
  "js/views/match-edit.js": "5f2dfe5f387940ce",
- "js/views/matches.js": "9316f2d5242afbc6",
+ "js/views/matches.js": "2e52dfa5ce99f0f2",
  "js/views/me.js": "fc34648bf558a053",
- "js/views/more.js": "53061288f1e4c1d1",
+ "js/views/more.js": "f56299003bf36514",
  "js/views/news.js": "152e3e778438e2ed",
  "js/views/notes.js": "ef9e018e557a10d2",
- "js/views/past.js": "37aa66122f922d20",
+ "js/views/past.js": "f5b32f06e305dcbc",
  "js/views/person-edit.js": "172ab7232c460fd1",
  "js/views/person.js": "0e8abc76bbfa5f12",
  "js/views/rivals.js": "12df0ff5821d767b",
  "js/views/rules.js": "4a854957bb045fd9",
- "js/views/settings.js": "5920661e90d6ceb7",
+ "js/views/settings.js": "86db36fd1ff31888",
  "js/views/slots.js": "57b8ba186d565ef5",
  "js/views/solo.js": "53b6a0a297958046",
  "js/views/stats.js": "12ff852f7ed03b9f",
@@ -127,6 +130,32 @@ async function install() {
     await cache.put(at(path), (same && await same[0].match(at(path))) || await download(path, sum));
   }));
   await cache.put(LIST, new Response(JSON.stringify(FILES)));
+  await sheets().catch(() => {}); // pour le mode sans réseau ; sinon, elles arriveront avec la page
+}
+
+// Les icônes des champions et des objets changent sans nouvelle version du site (voir core/game-data.js) : elles ont leur cache à elles, que la page
+// partage, et leur empreinte est dans leur adresse. Une planche qui n'est pas encore la bonne est montrée, mais pas gardée.
+const SHEETS = ['img/champions.webp', 'img/objets.webp'];
+async function sheet(url) {
+  const box = await caches.open('donnees');
+  const had = await box.match(url.href);
+  if (had) return had;
+  try {
+    const r = await fetch(url.href);
+    if (!r.ok) throw new Error(`${url.pathname} : ${r.status}`);
+    const body = await r.arrayBuffer();
+    const copy = () => new Response(body, { headers: { 'Content-Type': 'image/webp' } });
+    const sum = url.search.slice(1);
+    if (sum.length > 7 && hex(await crypto.subtle.digest('SHA-256', body)).startsWith(sum)) {
+      for (const old of await box.keys()) if (new URL(old.url).pathname === url.pathname) await box.delete(old);
+      await box.put(url.href, copy());
+    }
+    return copy();
+  } catch { return (await box.match(url.href, { ignoreSearch: true })) || Response.error(); } // sans réseau : celle d'avant, où les cases sont à la même place
+}
+async function sheets() {
+  const { planches } = await (await fetch(at('data/jeu.json'), { cache: 'no-cache' })).json();
+  await Promise.all(SHEETS.map((path) => sheet(new URL(`${at(path)}?${planches[path.slice(4, -5)].v}`))));
 }
 
 self.addEventListener('install', (e) => e.waitUntil(install()));
@@ -154,6 +183,7 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method === 'POST' && url.href === at('partage')) { e.respondWith(shared(e.request)); return; }
   if (e.request.method !== 'GET' || url.origin !== ROOT.origin || !url.pathname.startsWith(ROOT.pathname)) return;
   const path = decodeURIComponent(url.pathname.slice(ROOT.pathname.length)) || 'index.html';
+  if (SHEETS.includes(path)) { e.respondWith(sheet(url)); return; }
   if (!(path in FILES)) return;
   e.respondWith(caches.open(NAME).then((c) => c.match(at(path))).then((r) => r || fetch(e.request)));
 });

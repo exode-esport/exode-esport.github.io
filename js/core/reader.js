@@ -85,13 +85,15 @@ async function taken(file) {
 
 const PLAIN = '[ -~À-ž’…·]'; // les écritures d'ailleurs sont pour readNames : ici, elles prendraient la place d'un chiffre
 
-// Tous les mots de l'image, avec leur place : { width, height, words: [{ t, x, y, w, h, c, m }], preview, at }
-export async function readImage(file) {
+// Tous les mots de l'image, avec leur place : { file, width, height, words: [{ t, x, y, w, h, c, m }], preview, at }
+// file : une copie, à donner à readNames. Un téléphone peut refuser de rouvrir une image de sa galerie.
+export async function readImage(from) {
+  const file = new File([await from.arrayBuffer()], from.name, { type: from.type, lastModified: from.lastModified });
   const { w, h, at } = await open(file);
   const img = pixels(at(Math.min(1, MOST / Math.max(w, h))));
   const { width, height } = img;
   const { words } = await ask('page', { img, side: VIEW, find: 'lignes-tiny', read: 'texte-tiny', filter: PLAIN }, [img.data.buffer]);
-  return { width, height, words, preview: at(Math.min(1, VIEW / w)).canvas.toDataURL('image/jpeg', 0.92), at: await taken(file) };
+  return { file, width, height, words, preview: at(Math.min(1, VIEW / w)).canvas.toDataURL('image/jpeg', 0.92), at: await taken(file) };
 }
 
 // Relit de près ces endroits de l'image : [[x, y, largeur, hauteur]…], en parts de l'image. scripts : lecteurs à essayer.
@@ -100,5 +102,7 @@ export async function readNames(file, boxes, scripts) {
   const { w, h, at } = await open(file);
   const g = at(Math.min(1, MOST / Math.max(w, h)));
   const { width: W, height: H } = g.canvas;
-  return ask('names', { parts: boxes.map(([x, y, a, b]) => pixels(g, Math.round(x * W), Math.round(y * H), Math.max(2, Math.round(a * W)), Math.max(2, Math.round(b * H)))), scripts });
+  const job = { parts: boxes.map(([x, y, a, b]) => pixels(g, Math.round(x * W), Math.round(y * H), Math.max(2, Math.round(a * W)), Math.max(2, Math.round(b * H)))), scripts };
+  // Connexion coupée un instant, mémoire pleine : le travailleur s'est arrêté, un neuf qui ne charge que ce lecteur y arrive souvent
+  return ask('names', job).catch((e) => { console.warn('le lecteur recommence', e); return ask('names', job); });
 }

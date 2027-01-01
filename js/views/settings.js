@@ -5,7 +5,7 @@ import { backend, onlineConfig, useOnline } from '../core/backend.js';
 import { pref, kvSet } from '../core/kv.js';
 import * as f from '../core/format.js';
 import { APP_VERSION } from '../config.js';
-import { DD_VERSION } from '../data/champions.js';
+import { gameVersion } from '../core/game-data.js';
 import { section, btn, iconBtn, sheet, field, input, ask, toast, row, avatar } from '../ui/kit.js';
 import { link, go } from '../app.js';
 import { roleName } from './person-edit.js';
@@ -116,7 +116,7 @@ export function Settings() {
       online && !state.preview && isAdmin() && h('p.muted', `Base Firebase : ${onlineConfig()?.projectId || ''}`),
       section('À propos', null, h('div.card.stack',
         h('p', `EXODE ${APP_VERSION}`),
-        h('p.muted', `Champions et images : Riot Games (Data Dragon ${DD_VERSION}).`),
+        h('p.muted', `Champions et objets : bibliothèque officielle de Wild Rift${gameVersion() ? `, version ${gameVersion()}` : ''}. Images © Riot Games.`),
         h('p.muted', 'Lecture des captures : ONNX Runtime et PaddleOCR, logiciels libres (', h('a.link', { href: 'vendor/lecteur/LICENCES.txt', target: '_blank', rel: 'noopener' }, 'licences'), ').'),
         h('p', h('a.link', { href: 'confidentialite.html', target: '_blank', rel: 'noopener' }, 'Confidentialité')),
         android && !installed && h('p.muted', 'L’ancienne app Android (1.4.1) marche toujours, avec les mêmes comptes : ', h('button.link', { onclick: () => web.openUrl(`${web.home()}EXODE.apk`) }, 'la télécharger'), '.'),

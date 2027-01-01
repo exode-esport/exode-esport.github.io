@@ -11,11 +11,12 @@ import { recheck, recheckPage } from '../core/digits.js';
 import { spell } from '../core/names.js';
 import { pixels, recognise, locate, cutter, cutFace } from '../core/portraits.js';
 import { readMarks, verdict, crown } from '../core/marks.js';
-import { rivalIndex, findRival, rivalKey, fullName } from '../core/rivals.js';
+import { readItems } from '../core/gear.js';
+import { rivalIndex, findRival, rivalKey, fullName, hidden } from '../core/rivals.js';
 import { champName } from '../core/champions.js';
 import { LANES, PLAYER_STATS, TEAM_FLAGS } from '../core/constants.js';
 import * as f from '../core/format.js';
-import { btn, sheet, menu, segment, field, select, numInput, input, tag, toast, copyText, chooseImages, champIcon, pickChampion } from '../ui/kit.js';
+import { btn, sheet, menu, segment, field, select, numInput, input, tag, toast, copyText, chooseImages, champIcon, gear, pickChampion } from '../ui/kit.js';
 import { phone, android, installed } from '../core/device.js';
 import { go } from '../app.js';
 import { favourites } from './common.js';
@@ -300,12 +301,18 @@ async function analyse({ data, res }, people) {
     });
     res.win ??= verdict(img, res);
     Object.assign(res, readMarks(img, res.sides, res.win, res.grid, modern));
-    // Pseudos hésitants, décorés ou dans une autre écriture : relus de plus près, puis montrés tels qu'ils sont sur l'image
-    const again = await spell(img, res, (boxes, scripts) => reader.readNames(data.file, boxes, scripts)).catch((e) => { console.warn('pseudos non relus', e); return []; });
-    for (const { r, x, y, w, h: tall } of again) r.pics.name = cut(x, y, x + w, y + tall);
+    // Pseudos hésitants, décorés ou dans une autre écriture : relus de plus près, puis montrés tels qu'ils sont sur l'image.
+    // again : pour recommencer depuis l'écran « Capture lue » quand un lecteur n'a pas pu se charger
+    res.again = async () => {
+      const { lines, lost } = await spell(img, res, (boxes, scripts) => reader.readNames(data.file, boxes, scripts)).catch((e) => { console.warn('pseudos non relus', e); return { lines: [], lost: true }; });
+      for (const { r, x, y, w, h: tall } of lines) r.pics.name = cut(x, y, x + w, y + tall);
+      res.rough = lost; // des pseudos sont restés tels que la première lecture les a vus
+    };
+    await res.again();
     const rows = res.sides.flat().filter((r) => r.face);
     const champs = await recognise(img, rows.map((r) => r.face), list('faces'));
     rows.forEach((r, i) => Object.assign(r, { champ: champs[i].sure, auto: champs[i].sure, grey: champs[i].grey, like: champs[i].list.slice(0, 2).map((c) => c.id), shot: cutFace(cut, r.face) }));
+    if (modern) await readItems(img, res.sides, res.grid).catch((e) => console.warn('objets non lus', e)); // l'ancien écran montre ceux d'une autre version du jeu
   } catch (e) {
     console.warn('image non relue', e); // les nombres et les pseudos de la première lecture suffisent
   }
@@ -437,7 +444,7 @@ const NUMS = [['k', 'Kills', 99], ['d', 'Morts', 99], ['a', 'Assists', 99], ['go
 const MORE = ['dmg', 'taken', 'heal', 'pts']; // facultatifs : jamais en rouge parce qu'ils manquent
 const FIRSTS = TEAM_FLAGS.filter((x) => x.sign); // reconnus à leur symbole, sous le pseudo d'un joueur
 const STATS = ['champ', ...PLAYER_STATS.map((s) => s.k)];
-const KEPT = ['k', 'd', 'a', ...STATS, ...FIRSTS.map((x) => x.k)];
+const KEPT = ['k', 'd', 'a', ...STATS, ...FIRSTS.map((x) => x.k), 'items'];
 
 function review(data, res, { getMatch, game, apply, dated, after, other, complete }) {
   const team = players(getMatch().teamId || undefined);
@@ -456,7 +463,7 @@ function review(data, res, { getMatch, game, apply, dated, after, other, complet
   if (game.p?.length) {
     for (const [i, rows] of res.sides.entries()) {
       for (const [r, x] of i === (mine ?? 0) ? saved[i] : sameLines(rows, game.e)) {
-        for (const k of STATS) r[k] ??= x[k];
+        for (const k of [...STATS, 'items']) r[k] ??= x[k];
         r.doubt = r.doubt?.filter((k) => r[k] !== x[k]); // lu de deux façons, mais déjà vérifié
       }
     }
@@ -474,6 +481,8 @@ function review(data, res, { getMatch, game, apply, dated, after, other, complet
       for (const k of Object.keys(ids)) if (ids[k] === pid) delete ids[k];
       ids[res.sides[mine].indexOf(r)] = pid;
     }
+    // Un pseudo que la lecture n'a pas su lire : le joueur de cette voie, si le sien est dans une autre écriture
+    if (mine !== null && res.lanes) res.sides[mine].forEach((r, i) => { const p = !ids[i] && hidden(r.name, LANES[i]?.id, team, Object.values(ids)); if (p) ids[i] = p.id; });
   };
   guess();
   const ours = () => res.sides[mine ?? 0] || [];
@@ -504,7 +513,18 @@ function review(data, res, { getMatch, game, apply, dated, after, other, complet
       h('span.slot-m', FIRSTS.map((x) => r[x.k] && tag(x.short, 'silver')), r.mvp && tag(r.mvp, 'good'), r.grade && tag(r.grade))),
     r.pics?.name && h('div.slot-n', r.pics.name),
     h('div.kda.four', NUMS.map(([k, label, max]) => cell(r, k, label, max, open(r, k)))),
-    extras.length > 0 && h('div.kda.four', extras.map((s) => cell(r, s.k, s.short, 999999, r.doubt?.includes(s.k)))));
+    extras.length > 0 && h('div.kda.four', extras.map((s) => cell(r, s.k, s.short, 999999, r.doubt?.includes(s.k)))),
+    gear(r));
+
+  async function reread() {
+    const t = reading();
+    await res.again().finally(() => t.remove());
+    if (res.rough) toast('Toujours impossible de les relire. Vérifie ta connexion, puis recommence.', { kind: 'bad', ms: 6000 });
+    for (const r of all) if (r.short) r.name = fullName(rivals, r.name);
+    if (mine === null) mine = clubSide(res.sides, everyone);
+    guess();
+    draw();
+  }
 
   function draw() {
     crown(res.sides, left);
@@ -517,6 +537,7 @@ function review(data, res, { getMatch, game, apply, dated, after, other, complet
     body.replaceChildren(h('div.stack-l',
       twice ? h('div.notice', icon('warn', 20), h('div.stack', h('p', twice.text), (twice.game || twice.id) && h('div', btn('La compléter', { small: true, icon: 'edit', onclick: () => { l.close(); complete(twice); } })))) : rank > 1 && h('div.notice', icon('swords', 20), h('p', `Partie ${rank} du match${getMatch().opp?.name ? ` contre ${getMatch().opp.name}` : ''}.`)),
       data.preview && h('img.shot', { src: data.preview, alt: 'Capture lue' }),
+      res.rough && h('div.notice', icon('warn', 20), h('div.stack', h('p', 'Certains pseudos n’ont pas pu être lus de près : vérifie-les. Ta connexion a peut-être coupé.'), h('div', btn('Relire les pseudos', { small: true, icon: 'sync', onclick: reread })))),
       h('p.lead', todo ? `${f.plural(all.length, 'joueur')} lu${all.length > 1 ? 's' : ''}. ${f.plural(todo, 'case')} à vérifier, entourée${todo > 1 ? 's' : ''} en rouge.` : `${f.plural(all.length, 'joueur')} lu${all.length > 1 ? 's' : ''}, rien ne manque. Compare avec l’image, puis valide.`),
       (res.checked || res.pages.length > 0) && h('p.muted', [res.checked && 'Les kills tombent juste avec le total des équipes.', res.pages.length > 0 && 'Dégâts, soins et shield repris de l’onglet Stats.'].filter(Boolean).join(' ')),
       res.sides.length > 1 && field('Sur l’image, notre équipe est', segment([{ id: 0, label: 'À gauche' }, { id: 1, label: 'À droite' }, { id: null, label: 'Absente' }], mine, (v) => { if (v === mine) return; mine = v; guess(); draw(); }, 'Notre équipe')),

@@ -1,7 +1,8 @@
 // Briques d'interface communes à tous les écrans.
 import { h, mount } from '../core/dom.js';
 import { icon, laneIcon } from '../core/icons.js';
-import { champ, champIconUrl, champName, searchChampions, CHAMP_TAGS } from '../core/champions.js';
+import { champ, champName, headOf, searchChampions, CHAMP_TAGS } from '../core/champions.js';
+import { itemCell, itemName } from '../core/game-data.js';
 import { initials, fold, look } from '../core/format.js';
 import { laneOf } from '../core/constants.js';
 import * as web from '../core/web.js';
@@ -133,18 +134,18 @@ export function teamLogo(t, size = 44) {
 }
 
 export function champIcon(id, size = 36, { dim, add } = {}) {
-  const c = champ(id);
   const box = h('span.champ', { class: [!id && 'none', dim && 'dim'], style: { '--sz': `${size}px` }, title: id ? champName(id) : 'Aucun champion' });
   if (!id) return mount(box, icon(add ? 'plus' : 'minus', Math.round(size * (add ? 0.5 : 0.35))));
-  const url = champIconUrl(c);
-  box.append(h('em', initials(champName(id))));
-  if (url) {
-    box.append(h('img', {
-      src: url, alt: champName(id), width: size, height: size, loading: 'lazy', decoding: 'async',
-      onerror: (e) => e.target.remove(), // hors ligne : les initiales restent affichées
-    }));
-  }
-  return box;
+  const head = headOf(id, size);
+  return mount(box, head ? h('i', { style: head, role: 'img', 'aria-label': champName(id) }) : h('em', initials(champName(id)))); // pas encore de tête : ses initiales
+}
+
+// Objets d'un joueur à la fin d'une partie, lus sur la capture
+export const gear = (p, size = 24) => p.items?.length > 0 && h('span.gear', { role: 'img', 'aria-label': `Objets : ${p.items.map(itemName).join(', ')}` }, p.items.map((id) => itemIcon(id, size)));
+
+export function itemIcon(id, size = 32, { dim } = {}) {
+  const at = itemCell(id, size);
+  return h('span.item', { class: dim && 'dim', style: { '--sz': `${size}px` }, title: itemName(id) }, at ? h('i', { style: at, role: 'img', 'aria-label': itemName(id) }) : h('em', initials(itemName(id))));
 }
 
 export const lane = (id, size = 18) => (laneOf(id) ? h('span.lane', { title: laneOf(id).long }, laneIcon(id, size, laneOf(id).long)) : null);

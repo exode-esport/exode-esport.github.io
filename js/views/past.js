@@ -4,7 +4,7 @@ import { icon } from '../core/icons.js';
 import { state, patch, list, matches, person, players, myPerson, canEditPerson, whose } from '../core/store.js';
 import { save } from '../core/backend.js';
 import { pref } from '../core/kv.js';
-import { foeOf, maybeFoe, clubMates, rivalKey, rivalChampions } from '../core/rivals.js';
+import { foeOf, maybeFoe, clubMates, rivalKey, rivalChampions, scrap } from '../core/rivals.js';
 import { likeness } from '../core/ocr-words.js';
 import { laneOf } from '../core/constants.js';
 import { gamesOf, rowsOf, measure, gradeSummary, isNum } from '../core/stats.js';
@@ -35,7 +35,7 @@ export function giveName(pid, name) {
   const p = person(pid);
   const owner = name && whose(name);
   const own = (x) => (x.names || []).filter((n) => rivalKey(n) === rivalKey(name));
-  if (!p || !canEditPerson(p) || owner?.id === pid || (owner && !own(owner).length) || f.nameKey(name).length < 3 || f.fold(name) === 'invite') return;
+  if (!p || !canEditPerson(p) || owner?.id === pid || (owner && !own(owner).length) || f.nameKey(name).length < 3 || scrap(name) || f.fold(name) === 'invite') return;
   for (const x of players()) if (x.id !== pid && own(x).length && canEditPerson(x)) save('people', { id: x.id, names: x.names.filter((n) => !own(x).includes(n)) });
   save('people', { id: pid, names: [...(p.names || []), name].slice(-4) });
 }

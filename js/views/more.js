@@ -26,6 +26,7 @@ function clubPages() {
     can('voice') && { to: 'vocal', icon: 'headset', label: 'Vocal', sub: talking ? `${f.plural(talking, 'personne')} en ce moment` : 'Parler ensemble', n: talking, tone: 'good' },
     { to: 'calendrier', icon: 'calendar', label: 'Calendrier', sub: next ? `Prochain : ${f.dayTime(next.at)}` : 'Entraînements, scrims, présences' },
     { to: 'creneaux', icon: 'users', label: 'Trouver un créneau', short: 'Créneaux', sub: slotHint() },
+    { to: 'draft', icon: 'bolt', label: 'Aide de draft', sub: 'Qui prendre, qui bannir, quoi acheter' },
     { to: 'drafts', icon: 'draft', label: 'Champions et drafts', short: 'Drafts', sub: 'Compositions et champions de chacun' },
     { to: 'adversaires', icon: 'eye', label: 'Adversaires', sub: 'Chercher un joueur, voir ses stats' },
     { to: 'suivi', icon: 'target', label: 'Suivi', sub: goals ? f.plural(goals, 'objectif en cours', 'objectifs en cours') : 'Retours du coach et objectifs' },

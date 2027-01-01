@@ -121,6 +121,19 @@ export function whoIs(people) {
   };
 }
 
+// D'un pseudo écrit en coréen, en japonais, en thaï…, la lecture rapide ne tire que des bouts (« 10|M ») : rien qui ressemble à un mot, et un signe au milieu.
+// « MN0 » ou « T1 » sont de vrais pseudos.
+const AWAY = /[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Arabic}]{2}/u;
+export const scrap = (name) => !!name && !/\p{L}{3}/u.test(name) && (/[^\p{L}\p{N}\s]/u.test(name) || !/\p{L}/u.test(name));
+
+// Le joueur caché derrière : celui de l'équipe qui tient cette voie, s'il a justement un pseudo pareil et n'est pas ailleurs dans la partie
+export function hidden(name, lane, people, taken = []) {
+  if (!lane || !scrap(name)) return null;
+  const all = people.filter((p) => p.lane === lane && !taken.includes(p.id) && namesOf(p).some((n) => AWAY.test(n) && !/\p{Script=Latin}{3}/u.test(n)));
+  const here = all.filter((p) => p.status !== 'inactive');
+  return all.length === 1 ? all[0] : here.length === 1 ? here[0] : null;
+}
+
 /* ---------- Un adversaire entré au club ---------- */
 
 export const namesOf = (p) => [String(p.riotId || '').split('#')[0], p.name, ...(p.names || [])].map((n) => String(n || '').trim()).filter(Boolean);

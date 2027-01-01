@@ -309,13 +309,20 @@ function ordered(list) {
 /* ---------- Choisir ---------- */
 
 // todo : [{ ink, em, seen, cut }] ; cut(gauche, haut) : la boîte du pseudo, agrandie. ask(boxes, scripts) : le lecteur relit ces boîtes.
-// Rend pour chacun { t, c, cut } : le pseudo, la confiance de son signe le moins sûr, et s'il est coupé par le jeu.
+// Rend { names, lost } ; names : pour chacun { t, c, cut }, le pseudo, la confiance de son signe le moins sûr, et s'il est coupé par le jeu ;
+// lost : un lecteur d'une autre écriture n'a pas pu se charger. Ce que les autres ont lu est gardé.
 const TRIES = [[0.06, -0.02], [0, 0.03]]; // découpes essayées pour les écritures lues mot par mot : la dernière lettre d'un mot arabe est tout au bord
 async function choose(todo, ask) {
+  let broken = false;
   // Pour chaque pseudo, une lecture par découpe
   const read = async (ids, name) => {
     const cuts = ids.flatMap((i) => (OTHERS.includes(name) ? TRIES : [[0, 0]]).map((c) => ({ i, ...todo[i].cut(...c) })));
-    const got = cuts.length ? (await ask(cuts.map((c) => c.box), [name]))[name] : [];
+    const got = cuts.length ? (await ask(cuts.map((c) => c.box), [name]).catch((e) => {
+      if (name === 'texte') throw e;
+      console.warn('écriture non lue', e);
+      broken = true;
+      return { [name]: [] };
+    }))[name] : [];
     const out = new Map(ids.map((i) => [i, []]));
     cuts.forEach(({ i, from, wide: w }, n) => out.get(i).push((got[n] || []).map(([t, a, b, c, gap]) => ({ t, a: from + a * w, b: from + b * w, c, gap }))));
     return out;
@@ -328,7 +335,7 @@ async function choose(todo, ask) {
   // Ce que les signes lus n'expliquent pas est dans une autre écriture. Son lecteur se télécharge la première fois qu'il sert : un à la fois.
   const lost = (i) => cells[i].reduce((t, c) => t + c.c * inked(todo[i].ink, c.a, c.b), 0) / (inked(todo[i].ink, 0, todo[i].ink.W) || 1) < 0.75;
   for (const [i, [got]] of await read(every.filter(lost), 'coreen')) {
-    const korean = got.filter((s) => HANGUL.test(s.t) && s.c >= 0.4);
+    const korean = (got || []).filter((s) => HANGUL.test(s.t) && s.c >= 0.4);
     if (!korean.length) continue;
     const under = (s) => korean.some((x) => x.c > s.c && Math.min(x.b, s.b) - Math.max(x.a, s.a) > 0.3 * (s.b - s.a));
     signs.set(i, [[...signs.get(i)[0].filter((s) => !under(s)), ...korean].sort((x, y) => x.a - y.a)]);
@@ -345,16 +352,17 @@ async function choose(todo, ask) {
       found[i] = foreign(todo[i].ink, cells[i], reads[i], todo[i].em);
     }
   }
-  return todo.map(({ ink, em }, i) => {
+  const names = todo.map(({ ink, em }, i) => {
     const l = found[i] || mixed(ink, cells[i], reads[i]);
     return { t: tidy(text(l, em)), c: Math.min(1, ...l.map((c) => c.c)), cut: cells[i].cut };
   });
+  return { names, lost: broken && every.some(lost) };
 }
 
 const DOTS = /\s*[.…]+$/; // pseudo coupé par le jeu, si la lecture a gardé les points
 
 // Relit les pseudos du tableau et corrige ceux qui changent. ask(boxes, scripts) : le lecteur relit ces boîtes, en parts de l'image.
-// Rend les lignes à montrer, avec la place du pseudo sur l'aperçu : [{ r, x, y, w, h }]
+// Rend { lines, lost } ; lines : les lignes à montrer, avec la place du pseudo sur l'aperçu, [{ r, x, y, w, h }] ; lost : il manquait un lecteur
 export async function spell(img, res, ask) {
   const todo = [];
   res.sides.forEach((rows, i) => {
@@ -372,9 +380,9 @@ export async function spell(img, res, ask) {
       todo.push({ r, ink, em: EM * pitch * Z, seen: r.name, cut, ...b, w: Math.min(b.w, ink.on.lastIndexOf(true) / Z + 0.06 * pitch) });
     }
   });
-  if (!todo.length) return [];
-  const names = await choose(todo, ask);
-  return todo.filter(({ r }, i) => {
+  if (!todo.length) return { lines: [], lost: false };
+  const { names, lost } = await choose(todo, ask);
+  const lines = todo.filter(({ r }, i) => {
     const { t, c, cut } = names[i];
     const name = t.replace(DOTS, '');
     if (!name) return true;
@@ -383,4 +391,5 @@ export async function spell(img, res, ask) {
     r.exact = c >= SURE;
     return !r.exact || !/^[\p{Script=Latin}\p{N}\s]+$/u.test(name);
   });
+  return { lines, lost };
 }

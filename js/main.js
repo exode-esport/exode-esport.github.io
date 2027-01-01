@@ -17,6 +17,7 @@ import { Stats } from './views/stats.js';
 import { Calendar, EventView } from './views/calendar.js';
 import { Slots } from './views/slots.js';
 import { Drafts } from './views/drafts.js';
+import { Draft } from './views/draft.js';
 import { Notes } from './views/notes.js';
 import { News } from './views/news.js';
 import { More, Admin, sideMenu } from './views/more.js';
@@ -31,6 +32,7 @@ import { Visitors } from './views/visitors.js';
 import { watchShowcase } from './core/showcase.js';
 import { watchImages } from './views/capture.js';
 import { voice } from './core/voice.js';
+import { loadGame } from './core/game-data.js';
 import { uploads, dropAll } from './core/youtube.js';
 
 setRoutes([
@@ -53,6 +55,8 @@ setRoutes([
   ['calendrier', Calendar, 'plus'],
   ['creneaux', Slots, 'plus'],
   ['evenement/:id', EventView, 'plus'],
+  ['draft', Draft, 'plus'],
+  ['draft/:etat', Draft, 'plus'],
   ['drafts', Drafts, 'plus'],
   ['suivi', Notes, 'plus'],
   ['annonces', News, 'plus'],
@@ -180,6 +184,7 @@ if (invited) {
 
 patch({ team: pref.get('team', '') });
 startRouter();
+loadGame().catch((e) => console.warn(e));
 watchImages();
 watchShowcase();
 

@@ -1,11 +1,8 @@
 // Reconnaît les champions d'après leur portrait sur une capture. Wild Rift reprend le dessin de l'icône officielle, cadré
 // plus large ou plus serré : on essaie plusieurs cadrages de chaque icône et on garde celui qui ressemble le plus au portrait.
-import { CHAMPIONS } from '../data/champions.js';
+import { champions, headSheet } from './champions.js';
+import { loadGame } from './game-data.js';
 
-const SIZE = 60; // côté d'une icône sur la planche (fabriquée par outils/essais/portraits.py)
-const PER_ROW = 12;
-// Portraits découpés dans de vraies captures, quand le jeu n'a pas repris l'icône officielle (img/portraits-jeu.jpg, par portraits_jeu.py)
-const IN_GAME = ['nautilus', 'gragas', 'morgana', 'miss-fortune', 'chogath', 'fiora', 'mordekaiser', 'jinx', 'alistar', 'braum', 'ryze'];
 const EDGE = 0.92; // le bord des icônes est noirci
 const SURE = 0.7; // en dessous, ou trop proche du deuxième, on ne remplit pas
 const GAP = 0.09;
@@ -134,20 +131,28 @@ const dot = (a, b) => { let s = 0; for (let i = 0; i < b.length; i += 1) s += a[
 
 const look = (img, [s, x, y, t], g) => { const m = img.width / 2; return sample(img, m - 0.5 + x * m, m - 0.5 + y * m, s * m, g, t); };
 
-// Une planche d'images carrées, rangées par lignes de n
-const cells = (src, ids, n) => pixels(src).then((all) => ids.map((id, i) => {
-  const data = new Uint8ClampedArray(SIZE * SIZE * 4);
-  const x = (i % n) * SIZE;
-  const y = Math.floor(i / n) * SIZE;
-  for (let r = 0; r < SIZE; r += 1) data.set(all.data.subarray(((y + r) * all.width + x) * 4, ((y + r) * all.width + x + SIZE) * 4), r * SIZE * 4);
-  return { id, img: { data, width: SIZE, height: SIZE } };
-}).filter(({ img }) => img.data.some((v, i) => i % 4 < 3 && v > 40))); // une case noire : pas d'icône officielle
+// Têtes officielles de Wild Rift, découpées dans leur planche
+let heads = null; // { url, list }
+async function official() {
+  await loadGame();
+  const { url, per, size } = headSheet() || {};
+  if (!url) throw new Error('pas de têtes de champions');
+  if (heads?.url === url) return heads.list;
+  const all = await pixels(url);
+  const list = champions().filter((c) => c.head != null).map((c) => {
+    const data = new Uint8ClampedArray(size * size * 4);
+    const x = (c.head % per) * size;
+    const y = Math.floor(c.head / per) * size;
+    for (let r = 0; r < size; r += 1) data.set(all.data.subarray(((y + r) * all.width + x) * 4, ((y + r) * all.width + x + size) * 4), r * size * 4);
+    return { id: c.id, img: { data, width: size, height: size } };
+  });
+  heads = { url, list };
+  return list;
+}
 
-let sheets = null;
 async function icons(learned) {
-  sheets ||= Promise.all([cells('img/portraits.jpg', CHAMPIONS.map(([id]) => id), PER_ROW), cells('img/portraits-jeu.jpg', IN_GAME, IN_GAME.length)]);
   const own = await Promise.all(learned.map((l) => pixels(l.img).then((img) => ({ id: l.champ, img }), () => null)));
-  return [...(await sheets).flat(), ...own.filter(Boolean)];
+  return [...await official(), ...own.filter(Boolean)];
 }
 
 // faces : [{ x, y, r }] sur l'image. learned : portraits montrés par l'équipe, [{ champ, img: 'data:…' }].

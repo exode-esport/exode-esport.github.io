@@ -1,7 +1,7 @@
 // État de l'app en mémoire. Les écrans lisent ici ; seul le « backend » y écrit.
 import { DEFAULT_PERMISSIONS, DEFAULT_SETTINGS, OWN_TEAMS } from './constants.js';
 import { setExtraChampions } from './champions.js';
-import { whoIs } from './rivals.js';
+import { whoIs, hidden } from './rivals.js';
 
 export const COLLECTIONS = ['teams', 'people', 'matches', 'events', 'drafts', 'notes', 'news', 'solo', 'rivals', 'faces', 'slots', 'members', 'invites'];
 
@@ -114,7 +114,7 @@ function claim(m) {
   if (!m?.games?.some((g) => g.p?.some((p) => !p.pid && p.name && !p.guest))) return m;
   if (!claimed.has(m)) {
     const mine = (g) => (g.p || []).map((p) => {
-      const id = !p.pid && p.name && !p.guest && whose(p.name)?.id; // guest : on a dit que c'est quelqu'un d'autre
+      const id = !p.pid && p.name && !p.guest && (whose(p.name) || hidden(p.name, p.lane, players(m.teamId || undefined), g.p.map((q) => q.pid)))?.id; // guest : on a dit que c'est quelqu'un d'autre
       return id && !g.p.some((q) => q.pid === id) ? { ...p, pid: id } : p;
     });
     claimed.set(m, { ...m, games: m.games.map((g) => ({ ...g, p: mine(g) })) });

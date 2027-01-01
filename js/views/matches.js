@@ -7,7 +7,7 @@ import { PLAYER_STATS, TEAM_STATS, TEAM_FLAGS, MULTI, laneOf, LANES } from '../c
 import { visit } from '../core/showcase.js';
 import { champName } from '../core/champions.js';
 import * as f from '../core/format.js';
-import { shareText, section, btn, iconBtn, chips, empty, tag, tile, champIcon, pickChampion, lane, ask, toast, split, row } from '../ui/kit.js';
+import { shareText, section, btn, iconBtn, chips, empty, tag, tile, champIcon, gear, pickChampion, lane, ask, toast, split, row } from '../ui/kit.js';
 import { versus, table, formStrip } from '../ui/charts.js';
 import { link, go, ui, back } from '../app.js';
 import { teamBar, matchRow, matchTypes, typeLabel, personName, resultWord, sideNames, favourites } from './common.js';
@@ -94,7 +94,7 @@ function board(list, { title, win, enemy, titleTo, who, fill }) {
       const sub = [...(enemy && !p.name ? [laneOf(p.lane)?.label] : [inGame(person(p.pid)), p.champ ? champName(p.champ) : !blank && 'Champion non indiqué']),
         blank && red('Choisir le champion'), unknown && !p.guest && red('Qui est-ce ?')].filter(Boolean);
       const inner = [champIcon(p.champ, 42, { add: !!blank }),
-        h('span.pl-n', h('b', p.lane && lane(p.lane, 15), h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis' } }, playerLabel(p))), h('small', sub.flatMap((x, n) => (n ? [' · ', x] : [x])))),
+        h('span.pl-n', h('b', p.lane && lane(p.lane, 15), h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis' } }, playerLabel(p))), h('small', sub.flatMap((x, n) => (n ? [' · ', x] : [x]))), gear(p, 22)),
         h('span.pl-k', h('b', kda(p)), h('small', { style: { display: 'flex', gap: '4px', justifyContent: 'flex-end' } }, badges(p)))];
       return blank ? h('button.pl', { onclick: () => fill(list.indexOf(p)) }, inner) : to ? h('a.pl', { href: link(to) }, inner) : unknown ? h('button.pl', { onclick: () => who(p) }, inner) : h('div.pl', inner);
     }));

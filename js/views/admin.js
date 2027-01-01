@@ -263,7 +263,7 @@ export function Lists() {
           return true;
         },
       }) }),
-      h('p.muted', 'Quand Riot sort un champion dans Wild Rift, ajoute-le ici : il apparaît aussitôt partout sur le site.'),
+      h('p.muted', 'Les nouveaux champions de Wild Rift arrivent tout seuls sur le site. S’il en manque un, ajoute-le ici en attendant.'),
       extra.length > 0 && h('div.rows', extra.map((c) => row({ title: c.name, end: iconBtn('trash', `Retirer ${c.name}`, () => saveSettings({ ...state.settings, champions: extra.filter((x) => x.id !== c.id) })) })))),
     ],
   };

@@ -1,7 +1,7 @@
 // Liste officielle des champions Wild Rift (site de Riot, relevée le 28/12/2026).
-// [identifiant, nom, identifiant Data Dragon pour l'icône, classes]
+// Sert seulement avant la première lecture de data/jeu.json, qui suit le jeu tout seul (voir core/game-data.js).
+// [identifiant, nom, autre identifiant, classes]
 // Classes : C combattant, K tank, M mage, A assassin, T tireur, S support
-export const DD_VERSION = '16.24.1';
 export const CHAMPIONS = [
   ["aatrox", "Aatrox", "Aatrox", "C"],
   ["ahri", "Ahri", "Ahri", "MA"],

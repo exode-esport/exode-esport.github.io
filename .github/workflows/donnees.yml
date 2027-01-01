@@ -1,0 +1,43 @@
+# Chaque jour : champions et objets de Wild Rift, parties des équipes pros. Le site n'est refait que si quelque chose a changé.
+# Copié par outils/publier_site.py, avec pros.py et jeu.py. Pour lancer à la main : onglet « Actions », « Données du jeu », « Run workflow ».
+name: Données du jeu
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/**']
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: donnees
+jobs:
+  donnees:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install --quiet pillow
+      - name: Relire les parties pros, les champions et les objets
+        run: |
+          for quoi in "pros.py data/pro.json" "jeu.py ."; do
+            dit=$(python .github/$quoi 2>&1) || echo "::warning::$quoi : en échec, les données d'avant restent"
+            echo "$dit"
+            echo "::notice::$(echo "$dit" | tail -n 1)"
+          done
+      - name: Mettre en ligne ce qui a changé
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add data img
+          if git diff --cached --quiet; then echo "Rien de nouveau."; exit 0; fi
+          git config user.name "EXODE"
+          git config user.email "exode-esport@users.noreply.github.com"
+          git commit -q -m "Données du jeu à jour"
+          git push -q
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds"
