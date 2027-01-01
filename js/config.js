@@ -10,4 +10,4 @@ export const FIREBASE = {
   appId: '1:470167704693:web:9e0d7ee4ee920d6e1d143c',
 };
 
-export const APP_VERSION = '2.6.0';
+export const APP_VERSION = '2.6.1';

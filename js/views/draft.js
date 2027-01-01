@@ -208,8 +208,9 @@ export function Draft({ etat }, { refresh }) {
 
   let tapped = 0;
   function put(id) {
-    if (performance.now() - tapped < 300) return; // double appui : la liste a déjà changé sous le doigt
-    tapped = performance.now();
+    const now = window.event?.timeStamp || performance.now(); // l'heure de l'appui lui-même : un appareil lent le traite en retard
+    if (now - tapped < 300) return; // double appui : la liste a déjà changé sous le doigt
+    tapped = now;
     const { side, kind, i } = st.at;
     if (kind === 'ban') {
       if (taken(d).has(id)) { toast(`${champName(id)} est déjà pris ou banni`); return; }

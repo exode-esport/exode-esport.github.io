@@ -1,6 +1,6 @@
 // Garde le site entier dans l'appareil : il s'ouvre sans réseau, et jamais avec des fichiers de deux versions mélangées.
 // outils/publier_site.py écrit ici le numéro et la liste des fichiers avec leur empreinte. Liste vide (essais) : tout passe par le réseau.
-const VERSION = '2.6.0-60b2326b';
+const VERSION = '2.6.1-50126ba0';
 const FILES = {
  "confidentialite.html": "dd108bac861783c1",
  "css/app.css": "6c9adfd37a67efc8",
@@ -18,7 +18,7 @@ const FILES = {
  "index.html": "558bad2ae17a8d06",
  "js/app.js": "3faede9f7e5136e7",
  "js/boot.js": "b4113fecab8119a0",
- "js/config.js": "fae3459bffab1a3b",
+ "js/config.js": "cff72b5bf7b29d25",
  "js/core/backend-local.js": "96c9e17603d165fe",
  "js/core/backend-online.js": "eae34b601ee2332b",
  "js/core/backend.js": "7b01d1662dc48293",
@@ -67,7 +67,7 @@ const FILES = {
  "js/views/capture.js": "12ed613d5e401c30",
  "js/views/chat.js": "415dcdf6569e817b",
  "js/views/common.js": "28412817635298a6",
- "js/views/draft.js": "790df1263bc28000",
+ "js/views/draft.js": "36cb1505d1aaefc0",
  "js/views/drafts.js": "bf0e1e432a3ffb68",
  "js/views/gate.js": "4913e335d7d31bf2",
  "js/views/home.js": "587512cf7004c2c7",
@@ -130,7 +130,7 @@ async function install() {
     await cache.put(at(path), (same && await same[0].match(at(path))) || await download(path, sum));
   }));
   await cache.put(LIST, new Response(JSON.stringify(FILES)));
-  await sheets().catch(() => {}); // pour le mode sans réseau ; sinon, elles arriveront avec la page
+  if (!older.length) await sheets().catch(() => {}); // première visite : le mode sans réseau marche tout de suite. Ensuite, la page les demande elle-même
 }
 
 // Les icônes des champions et des objets changent sans nouvelle version du site (voir core/game-data.js) : elles ont leur cache à elles, que la page

@@ -11,6 +11,7 @@ on:
 permissions:
   contents: write
   pages: write
+  actions: write
 concurrency:
   group: donnees
 jobs:
@@ -18,8 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - run: pip install --quiet pillow
@@ -30,6 +31,11 @@ jobs:
             echo "$dit"
             echo "::notice::$(echo "$dit" | tail -n 1)"
           done
+      # GitHub arrête les tâches programmées d'un dépôt resté 60 jours sans activité : la rallumer remet son compteur à zéro
+      - name: Rester programmée
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/donnees.yml/enable" || echo "::warning::la tâche n'a pas pu être rallumée"
       - name: Mettre en ligne ce qui a changé
         env:
           GH_TOKEN: ${{ github.token }}
