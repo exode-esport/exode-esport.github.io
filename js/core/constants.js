@@ -98,7 +98,7 @@ export const PERMS = [
   { id: 'drafts', label: 'Gérer les compositions', hint: 'Drafts, bans et plans de jeu' },
   { id: 'notes', label: 'Écrire notes et objectifs', hint: 'Retours aux joueurs, objectifs à atteindre' },
   { id: 'staffNotes', label: 'Voir les notes du staff', hint: 'Lire les notes privées' },
-  { id: 'news', label: 'Publier des annonces', hint: 'Envoie une notification à l’équipe' },
+  { id: 'news', label: 'Publier des annonces', hint: 'Les membres les voient en ouvrant le site' },
   { id: 'invites', label: 'Inviter des membres', hint: 'Jamais avec le rôle admin' },
   { id: 'self', label: 'Modifier sa propre fiche', hint: 'Riot ID, champions, photo, contact' },
   { id: 'rsvp', label: 'Répondre aux évènements', hint: 'Présent, peut-être ou absent' },

@@ -57,7 +57,7 @@ export function News() {
     title: 'Annonces',
     fab: write ? { label: 'Annonce', run: () => newsSheet() } : null,
     body: all.length ? all.map((n) => newsCard(n))
-      : empty('news', 'Aucune annonce', write ? 'Écris un message : toute l’équipe reçoit une notification.' : 'Les messages du staff apparaîtront ici.',
+      : empty('news', 'Aucune annonce', write ? 'Écris un message : les membres le verront en ouvrant le site.' : 'Les messages du staff apparaîtront ici.',
         write && btn('Écrire une annonce', { kind: 'red', icon: 'plus', onclick: () => newsSheet() })),
   };
 }

@@ -1,8 +1,8 @@
 // Garde le site entier dans l'appareil : il s'ouvre sans réseau, et jamais avec des fichiers de deux versions mélangées.
 // outils/publier_site.py écrit ici le numéro et la liste des fichiers avec leur empreinte. Liste vide (essais) : tout passe par le réseau.
-const VERSION = '2.6.1-50126ba0';
+const VERSION = '2.6.2-92c50802';
 const FILES = {
- "confidentialite.html": "dd108bac861783c1",
+ "confidentialite.html": "9c9ab7b2b18fa28d",
  "css/app.css": "6c9adfd37a67efc8",
  "css/visite.css": "222f554207353886",
  "firestore.rules": "4608ad125cecd9ba",
@@ -18,14 +18,14 @@ const FILES = {
  "index.html": "558bad2ae17a8d06",
  "js/app.js": "3faede9f7e5136e7",
  "js/boot.js": "b4113fecab8119a0",
- "js/config.js": "cff72b5bf7b29d25",
+ "js/config.js": "94c4938904c1e783",
  "js/core/backend-local.js": "96c9e17603d165fe",
  "js/core/backend-online.js": "eae34b601ee2332b",
  "js/core/backend.js": "7b01d1662dc48293",
  "js/core/build.js": "62bfe988ef08b9fd",
  "js/core/champions.js": "693388358a524f96",
  "js/core/chat.js": "b863bb2e83edf55c",
- "js/core/constants.js": "8a4c30f56a4279dc",
+ "js/core/constants.js": "6be6d94e168218f8",
  "js/core/decor.js": "92595f324e4112eb",
  "js/core/device.js": "bdec8be30875894e",
  "js/core/digits.js": "f6c0c38c7cc8f8ed",
@@ -75,7 +75,7 @@ const FILES = {
  "js/views/matches.js": "2e52dfa5ce99f0f2",
  "js/views/me.js": "fc34648bf558a053",
  "js/views/more.js": "f56299003bf36514",
- "js/views/news.js": "152e3e778438e2ed",
+ "js/views/news.js": "0ad7d9d581bca62d",
  "js/views/notes.js": "ef9e018e557a10d2",
  "js/views/past.js": "f5b32f06e305dcbc",
  "js/views/person-edit.js": "172ab7232c460fd1",
